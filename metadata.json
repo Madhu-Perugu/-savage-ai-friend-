@@ -1,0 +1,6 @@
+{
+  "name": "Savage AI Friend",
+  "description": "A sharp-witted, dark-themed AI chatbot that humorously roasts your excuses and challenges lazy decisions across Savage, Friendly, and Ruthless Mentor modes.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,160 @@
+export const INPUT_SAMPLE_RATE = 16000;
+export const OUTPUT_SAMPLE_RATE = 24000;
+
+/**
+ * Builds a ws:// or wss:// URL matching the current page origin.
+ */
+export function getWebSocketUrl(pathname: string): string {
+  const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
+  return `${protocol}//${window.location.host}${pathname}`;
+}
+
+/**
+ * Resamples mono Float32 PCM audio from sourceSampleRate to targetSampleRate
+ * using linear interpolation when browser hardware ignores the requested 16kHz rate.
+ */
+export function resampleFloat32(
+  input: Float32Array,
+  sourceSampleRate: number,
+  targetSampleRate: number
+): Float32Array {
+  if (sourceSampleRate === targetSampleRate || input.length === 0) {
+    return input;
+  }
+  const ratio = sourceSampleRate / targetSampleRate;
+  const outputLength = Math.max(1, Math.round(input.length / ratio));
+  const output = new Float32Array(outputLength);
+
+  for (let i = 0; i < outputLength; i++) {
+    const position = i * ratio;
+    const lower = Math.floor(position);
+    const upper = Math.min(lower + 1, input.length - 1);
+    const weight = position - lower;
+    output[i] = input[lower] * (1 - weight) + input[upper] * weight;
+  }
+  return output;
+}
+
+/**
+ * Converts mono Float32 PCM [-1, 1] into raw 16-bit little-endian PCM base64.
+ */
+export function float32ToInt16Base64(float32: Float32Array): string {
+  const bytes = new Uint8Array(float32.length * 2);
+  const view = new DataView(bytes.buffer);
+  for (let i = 0; i < float32.length; i++) {
+    const clamped = Math.max(-1, Math.min(1, float32[i]));
+    const int16 = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff;
+    view.setInt16(i * 2, int16, true);
+  }
+
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+/**
+ * Decodes raw 24kHz 16-bit little-endian mono PCM base64 into an AudioBuffer.
+ * Does not use decodeAudioData (raw PCM has no container header).
+ */
+export function base64Pcm24kToAudioBuffer(
+  audioCtx: AudioContext,
+  base64: string
+): AudioBuffer {
+  const binary = atob(base64);
+  const byteLength = binary.length;
+  const bytes = new Uint8Array(byteLength);
+  for (let i = 0; i < byteLength; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+
+  const sampleCount = Math.floor(byteLength / 2);
+  const buffer = audioCtx.createBuffer(1, Math.max(1, sampleCount), OUTPUT_SAMPLE_RATE);
+  const channel = buffer.getChannelData(0);
+  const view = new DataView(bytes.buffer);
+
+  for (let i = 0; i < sampleCount; i++) {
+    channel[i] = view.getInt16(i * 2, true) / 0x8000;
+  }
+  return buffer;
+}
+
+/**
+ * Computes normalized RMS loudness [0..1] for voice activity / energy detection.
+ */
+export function computeRms(samples: Float32Array): number {
+  if (samples.length === 0) return 0;
+  let sum = 0;
+  for (let i = 0; i < samples.length; i++) {
+    sum += samples[i] * samples[i];
+  }
+  return Math.sqrt(sum / samples.length);
+}
+
+/**
+ * Extracts real bar heights [0..1] from a Web Audio AnalyserNode's frequency spectrum.
+ */
+export function sampleAnalyserBars(
+  analyser: AnalyserNode | null,
+  barCount: number
+): number[] {
+  if (!analyser) {
+    return new Array(barCount).fill(0);
+  }
+  const freqData = new Uint8Array(analyser.frequencyBinCount);
+  analyser.getByteFrequencyData(freqData);
+
+  // Focus on vocal frequency range (first ~55% of bins) for natural speech responsiveness
+  const usableBins = Math.max(barCount, Math.floor(freqData.length * 0.55));
+  const step = Math.max(1, Math.floor(usableBins / barCount));
+  const bars: number[] = [];
+
+  for (let i = 0; i < barCount; i++) {
+    let sum = 0;
+    const start = i * step;
+    const end = Math.min(start + step, usableBins);
+    for (let j = start; j < end; j++) {
+      sum += freqData[j];
+    }
+    const avg = end > start ? sum / (end - start) : 0;
+    // Gentle non-linear lift so quiet speech registers visibly without clipping
+    const normalized = Math.min(1, Math.pow(avg / 220, 0.85));
+    bars.push(normalized);
+  }
+  return bars;
+}
+
+/**
+ * Translates browser getUserMedia / Web Audio errors into clear user-facing guidance.
+ */
+export function getFriendlyMicError(err: unknown): string {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    return "Microphone capture isn't supported in this browser context. Try opening the app in a modern browser over HTTPS.";
+  }
+
+  if (err instanceof DOMException) {
+    switch (err.name) {
+      case "NotAllowedError":
+      case "PermissionDeniedError":
+        return "Microphone permission was denied. Allow microphone access in your browser's site permissions and try again.";
+      case "NotFoundError":
+      case "DevicesNotFoundError":
+        return "No microphone was found on this device. Connect a mic and try again.";
+      case "NotReadableError":
+      case "TrackStartError":
+        return "Your microphone is currently in use by another app. Close the other app and try again.";
+      case "SecurityError":
+        return "Microphone access requires a secure (HTTPS) connection or explicit iframe permission.";
+      default:
+        return `Could not access your microphone (${err.name}). Please check your audio settings.`;
+    }
+  }
+
+  if (err instanceof Error && err.message) {
+    return err.message;
+  }
+
+  return "Could not access your microphone. Check your browser permissions and try again.";
+}
