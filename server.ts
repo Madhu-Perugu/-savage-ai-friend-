@@ -19,10 +19,31 @@ interface IncomingMessage {
   content: string;
 }
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+export interface ServerOptions {
+  host?: string;
+  port?: number;
+  isDesktop?: boolean;
+  distDir?: string;
+  getApiKey?: () => string | undefined;
+  sessionToken?: string;
+}
 
-const PORT = Number(process.env.PORT) || 3000;
+export interface RunningServer {
+  server: http.Server;
+  port: number;
+  host: string;
+  close: () => Promise<void>;
+}
+
+const currentFilename =
+  typeof __filename !== "undefined"
+    ? __filename
+    : import.meta.url
+      ? fileURLToPath(import.meta.url)
+      : path.resolve(process.cwd(), "server.ts");
+const currentDirname = path.dirname(currentFilename);
+
+const DEFAULT_PORT = Number(process.env.PORT) || 3000;
 const TEXT_MODEL_NAME = "gemini-3.1-flash-lite";
 const LIVE_AUDIO_MODEL_NAME = "gemini-3.8-live";
 const LIVE_TRANSCRIBE_MODEL_NAME = "gemini-3.5-transcribe-live";
@@ -93,8 +114,11 @@ function isValidMode(value: unknown): value is PersonalityMode {
   return value === "savage" || value === "friendly" || value === "ruthless_mentor";
 }
 
-function getGeminiClient(apiVersion?: string): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY;
+function getGeminiClient(
+  apiVersion?: string,
+  getApiKey?: () => string | undefined
+): GoogleGenAI {
+  const apiKey = getApiKey?.() ?? process.env.GEMINI_API_KEY;
   if (!apiKey || apiKey === "MY_GEMINI_API_KEY") {
     throw new Error("MISSING_API_KEY");
   }
@@ -109,12 +133,16 @@ function getGeminiClient(apiVersion?: string): GoogleGenAI {
   });
 }
 
-function classifyGeminiError(err: unknown): { status: number; message: string } {
+function classifyGeminiError(
+  err: unknown,
+  isDesktop = false
+): { status: number; message: string } {
+  const keyLocation = isDesktop ? "Settings → API Key" : "Settings > Secrets";
+
   if (err instanceof Error && err.message === "MISSING_API_KEY") {
     return {
       status: 503,
-      message:
-        "Gemini API key is not configured yet. Please check your key in Settings > Secrets and try again.",
+      message: `Gemini API key is not configured yet. Please check your key in ${keyLocation} and try again.`,
     };
   }
 
@@ -129,16 +157,14 @@ function classifyGeminiError(err: unknown): { status: number; message: string } 
   ) {
     return {
       status: 403,
-      message:
-        "Your Gemini API key was rejected. Please verify or select a valid key in Settings > Secrets.",
+      message: `Your Gemini API key was rejected. Please verify or select a valid key in ${keyLocation}.`,
     };
   }
 
   if (lower.includes("resource_exhausted") || lower.includes("429") || lower.includes("quota")) {
     return {
       status: 429,
-      message:
-        "Rate limit reached on the Gemini API. Wait a moment and try again, or select a billing-enabled key in Settings > Secrets.",
+      message: `Rate limit reached on the Gemini API. Wait a moment and try again, or select a billing-enabled key in ${keyLocation}.`,
     };
   }
 
@@ -182,13 +208,45 @@ function safeSendJson(ws: WebSocket, payload: Record<string, unknown>) {
   }
 }
 
-async function createApp() {
+function hasValidSessionCookie(
+  cookieHeader: string | undefined,
+  sessionToken: string | undefined
+): boolean {
+  if (!sessionToken) return true;
+  if (!cookieHeader) return false;
+  const cookies = cookieHeader.split(";").map((part) => part.trim());
+  return cookies.includes(`savage_session=${sessionToken}`);
+}
+
+export async function startAppServer(
+  options: ServerOptions = {}
+): Promise<RunningServer> {
+  const isDesktop = options.isDesktop ?? false;
+  const host = options.host ?? (isDesktop ? "127.0.0.1" : "0.0.0.0");
+  const requestedPort = options.port ?? (isDesktop ? 0 : DEFAULT_PORT);
+  const sessionToken = options.sessionToken;
+  const getApiKey = options.getApiKey;
+
   const app = express();
   app.use(express.json({ limit: "512kb" }));
 
+  if (sessionToken) {
+    app.use("/api", (req, res, next) => {
+      if (!hasValidSessionCookie(req.headers.cookie, sessionToken)) {
+        res.status(401).json({ error: "Unauthorized local session." });
+        return;
+      }
+      next();
+    });
+  }
+
   app.get("/api/health", (_req, res) => {
+    const activeKey = getApiKey?.() ?? process.env.GEMINI_API_KEY;
+    const hasApiKey = Boolean(activeKey && activeKey !== "MY_GEMINI_API_KEY");
     res.json({
       ok: true,
+      hasApiKey,
+      isDesktop,
       textModel: TEXT_MODEL_NAME,
       liveModel: LIVE_AUDIO_MODEL_NAME,
       transcribeModel: LIVE_TRANSCRIBE_MODEL_NAME,
@@ -212,9 +270,9 @@ async function createApp() {
 
     let ai: GoogleGenAI;
     try {
-      ai = getGeminiClient();
+      ai = getGeminiClient(undefined, getApiKey);
     } catch (err) {
-      const classified = classifyGeminiError(err);
+      const classified = classifyGeminiError(err, isDesktop);
       res.status(classified.status).json({ error: classified.message });
       return;
     }
@@ -279,7 +337,7 @@ async function createApp() {
       }
     } catch (err) {
       console.error("[/api/chat] Gemini streaming error:", err);
-      const classified = classifyGeminiError(err);
+      const classified = classifyGeminiError(err, isDesktop);
       writeEvent({ error: classified.message });
       if (!res.writableEnded) {
         res.end();
@@ -287,8 +345,8 @@ async function createApp() {
     }
   });
 
-  const isProd = process.env.NODE_ENV === "production";
-  const distDir = path.resolve(__dirname, "dist");
+  const isProd = isDesktop || process.env.NODE_ENV === "production";
+  const distDir = options.distDir ?? path.resolve(currentDirname, "dist");
 
   if (!isProd) {
     const { createServer: createViteServer } = await import("vite");
@@ -311,6 +369,12 @@ async function createApp() {
   const transcribeWss = new WebSocketServer({ noServer: true });
 
   server.on("upgrade", (req, socket, head) => {
+    if (!hasValidSessionCookie(req.headers.cookie, sessionToken)) {
+      socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
+      socket.destroy();
+      return;
+    }
+
     const pathname = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`).pathname;
 
     if (pathname === "/api/live") {
@@ -341,7 +405,7 @@ async function createApp() {
     };
 
     try {
-      const ai = getGeminiClient("v1beta");
+      const ai = getGeminiClient("v1beta", getApiKey);
       session = await ai.live.connect({
         model: LIVE_TRANSCRIBE_MODEL_NAME,
         config: {
@@ -368,7 +432,7 @@ async function createApp() {
           },
           onerror: (err: unknown) => {
             console.error("[/api/transcribe] Gemini Live error:", err);
-            const classified = classifyGeminiError(err);
+            const classified = classifyGeminiError(err, isDesktop);
             safeSendJson(clientWs, { type: "error", message: classified.message });
           },
           onclose: () => {
@@ -384,7 +448,7 @@ async function createApp() {
       }
     } catch (err) {
       console.error("[/api/transcribe] Failed to connect:", err);
-      const classified = classifyGeminiError(err);
+      const classified = classifyGeminiError(err, isDesktop);
       safeSendJson(clientWs, { type: "error", message: classified.message });
       clientWs.close();
       return;
@@ -458,7 +522,7 @@ async function createApp() {
         const voiceName = PERSONA_VOICES[mode];
 
         try {
-          const ai = getGeminiClient("v1beta");
+          const ai = getGeminiClient("v1beta", getApiKey);
           session = await ai.live.connect({
             model: LIVE_AUDIO_MODEL_NAME,
             config: {
@@ -510,7 +574,7 @@ async function createApp() {
               },
               onerror: (err: unknown) => {
                 console.error("[/api/live] Gemini Live error:", err);
-                const classified = classifyGeminiError(err);
+                const classified = classifyGeminiError(err, isDesktop);
                 safeSendJson(clientWs, {
                   type: "error",
                   message: classified.message,
@@ -529,7 +593,7 @@ async function createApp() {
           }
         } catch (err) {
           console.error("[/api/live] Failed to start Gemini Live session:", err);
-          const classified = classifyGeminiError(err);
+          const classified = classifyGeminiError(err, isDesktop);
           safeSendJson(clientWs, { type: "error", message: classified.message });
           clientWs.close();
         }
@@ -560,12 +624,35 @@ async function createApp() {
     clientWs.on("error", cleanup);
   });
 
-  server.listen(PORT, "0.0.0.0", () => {
-    console.log(`Savage AI Friend server running at http://localhost:${PORT}`);
+  await new Promise<void>((resolve) => {
+    server.listen(requestedPort, host, () => {
+      resolve();
+    });
   });
+
+  const addr = server.address();
+  const actualPort = typeof addr === "object" && addr ? addr.port : requestedPort;
+  console.log(`Savage AI Friend server running at http://${host}:${actualPort}`);
+
+  const close = () =>
+    new Promise<void>((resolve) => {
+      liveWss.close();
+      transcribeWss.close();
+      server.close(() => resolve());
+    });
+
+  return { server, port: actualPort, host, close };
 }
 
-createApp().catch((err) => {
-  console.error("Failed to start server:", err);
-  process.exit(1);
-});
+const isDirectEntry =
+  typeof process !== "undefined" &&
+  Array.isArray(process.argv) &&
+  Boolean(process.argv[1]) &&
+  path.resolve(process.argv[1]) === path.resolve(currentFilename);
+
+if (isDirectEntry) {
+  startAppServer().catch((err) => {
+    console.error("Failed to start server:", err);
+    process.exit(1);
+  });
+}

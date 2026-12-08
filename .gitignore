@@ -1,6 +1,9 @@
 node_modules/
 build/
+!build/entitlements.mac.plist
 dist/
+dist-electron/
+release/
 coverage/
 .DS_Store
 *.log

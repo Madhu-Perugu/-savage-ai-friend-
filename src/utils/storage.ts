@@ -57,8 +57,57 @@ export function formatRelativeDate(timestamp: number): string {
   return date.toLocaleDateString([], { month: "short", day: "numeric" });
 }
 
-function isValidMode(val: unknown): val is PersonalityMode {
+export function isValidMode(val: unknown): val is PersonalityMode {
   return val === "savage" || val === "friendly" || val === "ruthless_mentor";
+}
+
+export function sanitizeThreads(
+  parsed: unknown,
+  fallbackMode: PersonalityMode
+): ChatThread[] {
+  if (!Array.isArray(parsed) || parsed.length === 0) {
+    return [createEmptyThread(fallbackMode)];
+  }
+
+  const sanitized: ChatThread[] = parsed
+    .filter(
+      (t): t is ChatThread =>
+        Boolean(t) &&
+        typeof t.id === "string" &&
+        typeof t.title === "string" &&
+        Array.isArray(t.messages)
+    )
+    .map((t) => ({
+      ...t,
+      mode: isValidMode(t.mode) ? t.mode : fallbackMode,
+      messages: t.messages
+        .filter(
+          (m) =>
+            Boolean(m) &&
+            typeof m.id === "string" &&
+            (m.role === "user" || m.role === "assistant") &&
+            typeof m.content === "string"
+        )
+        .map((m) => ({
+          ...m,
+          mode: isValidMode(m.mode) ? m.mode : fallbackMode,
+          isStreaming: false,
+        })),
+    }));
+
+  return sanitized.length > 0 ? sanitized : [createEmptyThread(fallbackMode)];
+}
+
+export function sanitizeSavedRoasts(parsed: unknown): SavedRoast[] {
+  if (!Array.isArray(parsed)) return [];
+  return parsed.filter(
+    (item): item is SavedRoast =>
+      Boolean(item) &&
+      typeof item.id === "string" &&
+      typeof item.messageId === "string" &&
+      typeof item.roastContent === "string" &&
+      isValidMode(item.mode)
+  );
 }
 
 export function loadActiveMode(): PersonalityMode {
@@ -84,38 +133,7 @@ export function loadThreads(fallbackMode: PersonalityMode): ChatThread[] {
     if (!raw) {
       return [createEmptyThread(fallbackMode)];
     }
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0) {
-      return [createEmptyThread(fallbackMode)];
-    }
-
-    const sanitized: ChatThread[] = parsed
-      .filter(
-        (t): t is ChatThread =>
-          Boolean(t) &&
-          typeof t.id === "string" &&
-          typeof t.title === "string" &&
-          Array.isArray(t.messages)
-      )
-      .map((t) => ({
-        ...t,
-        mode: isValidMode(t.mode) ? t.mode : fallbackMode,
-        messages: t.messages
-          .filter(
-            (m) =>
-              Boolean(m) &&
-              typeof m.id === "string" &&
-              (m.role === "user" || m.role === "assistant") &&
-              typeof m.content === "string"
-          )
-          .map((m) => ({
-            ...m,
-            mode: isValidMode(m.mode) ? m.mode : fallbackMode,
-            isStreaming: false,
-          })),
-      }));
-
-    return sanitized.length > 0 ? sanitized : [createEmptyThread(fallbackMode)];
+    return sanitizeThreads(JSON.parse(raw), fallbackMode);
   } catch {
     return [createEmptyThread(fallbackMode)];
   }
@@ -157,16 +175,7 @@ export function loadSavedRoasts(): SavedRoast[] {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.SAVED_ROASTS);
     if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter(
-      (item): item is SavedRoast =>
-        Boolean(item) &&
-        typeof item.id === "string" &&
-        typeof item.messageId === "string" &&
-        typeof item.roastContent === "string" &&
-        isValidMode(item.mode)
-    );
+    return sanitizeSavedRoasts(JSON.parse(raw));
   } catch {
     return [];
   }

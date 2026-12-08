@@ -1,4 +1,4 @@
-import { Bookmark, MessageSquare, Plus, Trash2, X } from "lucide-react";
+import { Bookmark, MessageSquare, Plus, Settings, Trash2, X } from "lucide-react";
 import { PERSONAS } from "../data/personas";
 import type { AppView, ChatThread } from "../types/chat";
 import { formatRelativeDate } from "../utils/storage";
@@ -14,6 +14,9 @@ interface SidebarProps {
   onNewChat: () => void;
   onDeleteThread: (threadId: string) => void;
   onSelectView: (view: AppView) => void;
+  isDesktop?: boolean;
+  hasApiKey?: boolean;
+  onOpenSettings?: () => void;
 }
 
 export function Sidebar({
@@ -27,6 +30,9 @@ export function Sidebar({
   onNewChat,
   onDeleteThread,
   onSelectView,
+  isDesktop,
+  hasApiKey,
+  onOpenSettings,
 }: SidebarProps) {
   const sortedThreads = [...threads].sort((a, b) => b.updatedAt - a.updatedAt);
 
@@ -169,9 +175,29 @@ export function Sidebar({
         </ul>
       </div>
 
-      {/* Subtle Local Storage Caption */}
-      <div className="shrink-0 border-t border-[#2E2A26] px-4 py-3 text-xs text-[#7B736A]">
-        History saved locally in your browser
+      {/* Subtle Local Storage Caption & Desktop Settings */}
+      <div className="shrink-0 border-t border-[#2E2A26] px-4 py-3 space-y-2">
+        {isDesktop && onOpenSettings && (
+          <button
+            type="button"
+            onClick={() => {
+              onOpenSettings();
+              onCloseMobile();
+            }}
+            className="flex w-full items-center justify-between rounded-lg border border-[#2E2A26] bg-[#1E1B18] px-3 py-2 text-xs font-medium text-[#D4CFC7] transition-colors hover:border-[#E59A2E]/60 hover:text-[#F4F1EC] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E59A2E]"
+          >
+            <span className="flex items-center gap-2">
+              <Settings className="h-3.5 w-3.5 text-[#E59A2E]" />
+              <span>Settings &amp; API Key</span>
+            </span>
+            {hasApiKey === false && (
+              <span className="h-2 w-2 rounded-full bg-[#E59A2E]" title="API key required" />
+            )}
+          </button>
+        )}
+        <div className="text-xs text-[#7B736A]">
+          {isDesktop ? "History saved locally on this device" : "History saved locally in your browser"}
+        </div>
       </div>
     </div>
   );

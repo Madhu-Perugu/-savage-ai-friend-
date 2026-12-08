@@ -1,14 +1,22 @@
 {
-  "name": "react-example",
+  "name": "savage-ai-friend",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
+  "description": "A sharp-witted, dark-themed AI chatbot and live voice companion that humorously roasts your excuses.",
   "type": "module",
+  "main": "dist-electron/main.cjs",
   "scripts": {
     "dev": "tsx server.ts",
     "start": "node server.ts",
     "build": "vite build",
+    "build:electron": "node scripts/build-electron.mjs",
+    "desktop:start": "electron .",
+    "dist": "npm run build && npm run build:electron && electron-builder --publish never",
+    "dist:win": "npm run build && npm run build:electron && electron-builder --win nsis --x64 --publish never",
+    "dist:mac": "npm run build && npm run build:electron && electron-builder --mac dmg zip --universal --publish never",
+    "dist:linux": "npm run build && npm run build:electron && electron-builder --linux AppImage --x64 --publish never",
     "preview": "vite preview",
-    "clean": "rm -rf dist server.js",
+    "clean": "rm -rf dist dist-electron release server.js",
     "lint": "tsc --noEmit"
   },
   "dependencies": {
@@ -17,6 +25,7 @@
     "@types/ws": "^8.18.2",
     "@vitejs/plugin-react": "^6.1.1",
     "dotenv": "^17.2.3",
+    "electron-updater": "^6.8.11",
     "express": "^4.21.2",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
@@ -26,14 +35,16 @@
     "ws": "^8.23.0"
   },
   "devDependencies": {
+    "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
     "autoprefixer": "^10.4.21",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
     "esbuild": "^0.25.0",
     "tailwindcss": "^4.3.3",
     "tsx": "^4.21.0",
-    "typescript": "^7.0.2",
-    "@types/express": "^4.17.21"
+    "typescript": "^7.0.2"
   }
 }

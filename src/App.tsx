@@ -4,6 +4,7 @@ import { ChatComposer } from "./components/ChatComposer";
 import { ChatStage } from "./components/ChatStage";
 import { LiveVoicePanel } from "./components/LiveVoicePanel";
 import { SavedRoastsView } from "./components/SavedRoastsView";
+import { SettingsModal } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
 import { PERSONAS } from "./data/personas";
 import { useLiveVoice } from "./hooks/useLiveVoice";
@@ -15,14 +16,18 @@ import type {
   PersonalityMode,
   SavedRoast,
 } from "./types/chat";
+import type { DesktopApiKeyStatus, DesktopUpdateStatus } from "./types/electron";
 import {
   createEmptyThread,
   createId,
   deriveThreadTitle,
+  isValidMode,
   loadActiveMode,
   loadActiveThreadId,
   loadSavedRoasts,
   loadThreads,
+  sanitizeSavedRoasts,
+  sanitizeThreads,
   saveActiveMode,
   saveActiveThreadId,
   saveSavedRoasts,
@@ -57,6 +62,14 @@ export default function App() {
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState(false);
   const [confirmingClear, setConfirmingClear] = useState(false);
 
+  const isDesktop = Boolean(window.desktopAPI?.isDesktop);
+  const [desktopReady, setDesktopReady] = useState(!isDesktop);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [appVersion, setAppVersion] = useState("");
+  const [apiKeyStatus, setApiKeyStatus] = useState<DesktopApiKeyStatus | null>(null);
+  const [updateStatus, setUpdateStatus] = useState<DesktopUpdateStatus>({ state: "idle" });
+  const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(null);
+
   const abortControllerRef = useRef<AbortController | null>(null);
 
   const activeThread = useMemo(() => {
@@ -72,24 +85,96 @@ export default function App() {
     }
   }, [activeThread, activeThreadId]);
 
-  // Persist to localStorage
+  // Hydrate desktop state from userData (with one-time migration from localStorage)
+  useEffect(() => {
+    const api = window.desktopAPI;
+    if (!api) return;
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const [version, keyStatus, persisted] = await Promise.all([
+          api.getAppVersion(),
+          api.getApiKeyStatus(),
+          api.loadState(),
+        ]);
+        if (cancelled) return;
+
+        setAppVersion(version);
+        setApiKeyStatus(keyStatus);
+        if (!keyStatus.configured) {
+          setIsSettingsOpen(true);
+        }
+
+        const nextMode = isValidMode(persisted.activeMode)
+          ? persisted.activeMode
+          : initialSnapshot.mode;
+        const hasPersistedThreads =
+          Array.isArray(persisted.threads) && persisted.threads.length > 0;
+        const nextThreads = hasPersistedThreads
+          ? sanitizeThreads(persisted.threads, nextMode)
+          : initialSnapshot.loadedThreads;
+        const nextActiveId =
+          persisted.activeThreadId &&
+          nextThreads.some((t) => t.id === persisted.activeThreadId)
+            ? persisted.activeThreadId
+            : nextThreads[0].id;
+        const nextSaved = Array.isArray(persisted.savedRoasts)
+          ? sanitizeSavedRoasts(persisted.savedRoasts)
+          : savedRoasts;
+
+        setActiveMode(nextMode);
+        setThreads(nextThreads);
+        setActiveThreadId(nextActiveId);
+        setSavedRoasts(nextSaved);
+      } finally {
+        if (!cancelled) {
+          setDesktopReady(true);
+        }
+      }
+    })();
+
+    const unsubscribe = api.onUpdateStatus((status) => {
+      setUpdateStatus(status);
+    });
+
+    return () => {
+      cancelled = true;
+      unsubscribe();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Persist to localStorage (web) or userData (Electron desktop)
   useEffect(() => {
     saveActiveMode(activeMode);
-  }, [activeMode]);
+    if (desktopReady && window.desktopAPI) {
+      void window.desktopAPI.saveState({ activeMode });
+    }
+  }, [activeMode, desktopReady]);
 
   useEffect(() => {
     saveThreads(threads);
-  }, [threads]);
+    if (desktopReady && window.desktopAPI) {
+      void window.desktopAPI.saveState({ threads });
+    }
+  }, [threads, desktopReady]);
 
   useEffect(() => {
     if (activeThreadId) {
       saveActiveThreadId(activeThreadId);
+      if (desktopReady && window.desktopAPI) {
+        void window.desktopAPI.saveState({ activeThreadId });
+      }
     }
-  }, [activeThreadId]);
+  }, [activeThreadId, desktopReady]);
 
   useEffect(() => {
     saveSavedRoasts(savedRoasts);
-  }, [savedRoasts]);
+    if (desktopReady && window.desktopAPI) {
+      void window.desktopAPI.saveState({ savedRoasts });
+    }
+  }, [savedRoasts, desktopReady]);
 
   useEffect(() => {
     setConfirmingClear(false);
@@ -677,6 +762,9 @@ export default function App() {
         onNewChat={handleNewChat}
         onDeleteThread={handleDeleteThread}
         onSelectView={setActiveView}
+        isDesktop={isDesktop}
+        hasApiKey={apiKeyStatus?.configured}
+        onOpenSettings={() => setIsSettingsOpen(true)}
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -756,6 +844,44 @@ export default function App() {
         </header>
 
         {/* Main Viewport */}
+        {isDesktop &&
+          (updateStatus.state === "available" || updateStatus.state === "downloaded") &&
+          updateStatus.version !== dismissedUpdateVersion && (
+            <div className="flex items-center justify-between gap-3 border-b border-[#E59A2E]/30 bg-[#E59A2E]/10 px-4 py-2 text-xs text-[#F4F1EC]">
+              <span>
+                {updateStatus.state === "downloaded"
+                  ? `Savage AI Friend v${updateStatus.version} is ready to install.`
+                  : `Savage AI Friend v${updateStatus.version} is available.`}
+              </span>
+              <div className="flex items-center gap-2 shrink-0">
+                {updateStatus.state === "available" ? (
+                  <button
+                    type="button"
+                    onClick={() => void window.desktopAPI?.downloadUpdate()}
+                    className="rounded-md bg-[#E59A2E] px-2.5 py-1 font-semibold text-[#121110] hover:bg-[#F2AE44]"
+                  >
+                    Download update
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void window.desktopAPI?.quitAndInstall()}
+                    className="rounded-md bg-emerald-500 px-2.5 py-1 font-semibold text-[#121110] hover:bg-emerald-400"
+                  >
+                    Restart &amp; update
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setDismissedUpdateVersion(updateStatus.version ?? null)}
+                  className="text-[#A39B91] hover:text-[#F4F1EC]"
+                >
+                  Later
+                </button>
+              </div>
+            </div>
+          )}
+
         {activeView === "saved" ? (
           <SavedRoastsView
             savedRoasts={savedRoasts}
@@ -816,6 +942,36 @@ export default function App() {
           </main>
         )}
       </div>
+
+      {isDesktop && window.desktopAPI && (
+        <SettingsModal
+          isOpen={isSettingsOpen}
+          appVersion={appVersion}
+          apiKeyStatus={apiKeyStatus}
+          updateStatus={updateStatus}
+          onClose={() => setIsSettingsOpen(false)}
+          onSaveApiKey={async (key) => {
+            const res = await window.desktopAPI!.saveApiKey(key);
+            setApiKeyStatus(res.status);
+            return res;
+          }}
+          onClearApiKey={async () => {
+            const status = await window.desktopAPI!.clearApiKey();
+            setApiKeyStatus(status);
+          }}
+          onClearConversations={async () => {
+            await window.desktopAPI!.clearAllConversations();
+            const fresh = createEmptyThread(activeMode);
+            setThreads([fresh]);
+            setActiveThreadId(fresh.id);
+            setSavedRoasts([]);
+          }}
+          onCheckForUpdates={() => window.desktopAPI!.checkForUpdates()}
+          onDownloadUpdate={() => window.desktopAPI!.downloadUpdate()}
+          onQuitAndInstall={() => window.desktopAPI!.quitAndInstall()}
+          onOpenExternal={(url) => window.desktopAPI!.openExternal(url)}
+        />
+      )}
     </div>
   );
 }

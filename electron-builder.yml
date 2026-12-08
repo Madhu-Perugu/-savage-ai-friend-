@@ -1,0 +1,63 @@
+appId: com.savageaifriend.app
+productName: Savage AI Friend
+copyright: Copyright © 2026 Savage AI Friend Contributors
+
+directories:
+  output: release
+  buildResources: build
+
+files:
+  - dist/**/*
+  - dist-electron/**/*
+  - package.json
+  - "!**/*.map"
+  - "!**/.env*"
+  - "!src/**"
+  - "!docs/**"
+  - "!.github/**"
+
+asar: true
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  artifactName: Savage-AI-Friend-Setup-${version}.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Savage AI Friend
+
+mac:
+  category: public.app-category.entertainment
+  hardenedRuntime: true
+  gatekeeperAssess: false
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  target:
+    - target: dmg
+      arch:
+        - universal
+    - target: zip
+      arch:
+        - universal
+  artifactName: Savage-AI-Friend-${version}-${arch}.${ext}
+  extendInfo:
+    NSMicrophoneUsageDescription: Savage AI Friend needs microphone access for Live Voice calls and Speech-to-Text dictation.
+
+linux:
+  category: Utility
+  target:
+    - target: AppImage
+      arch:
+        - x64
+  artifactName: Savage-AI-Friend-${version}.${ext}
+
+publish:
+  provider: github
+  releaseType: release
