@@ -62,21 +62,21 @@ jobs:
           CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
         run: npx electron-builder ${{ matrix.args }} --publish never
 
-      - name: Package installers (macOS - signed)
-        if: matrix.platform == 'mac' && secrets.MAC_CSC_LINK != ''
+      - name: Package installers (macOS)
+        if: matrix.platform == 'mac'
+        shell: bash
         env:
           CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
           CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-        run: npx electron-builder ${{ matrix.args }} --publish never
-
-      - name: Package installers (macOS - unsigned)
-        if: matrix.platform == 'mac' && secrets.MAC_CSC_LINK == ''
-        env:
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
-        run: npx electron-builder ${{ matrix.args }} -c.mac.hardenedRuntime=false --publish never
+        run: |
+          if [ -n "$CSC_LINK" ]; then
+            npx electron-builder ${{ matrix.args }} --publish never
+          else
+            CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder ${{ matrix.args }} -c.mac.hardenedRuntime=false --publish never
+          fi
 
       - name: Package installers (Linux)
         if: matrix.platform == 'linux'
