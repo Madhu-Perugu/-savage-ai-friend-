@@ -3,6 +3,8 @@
   "private": true,
   "version": "0.1.0",
   "description": "A sharp-witted, dark-themed AI chatbot and live voice companion that humorously roasts your excuses.",
+  "author": "Savage AI Friend Contributors",
+  "license": "MIT",
   "type": "module",
   "main": "dist-electron/main.cjs",
   "scripts": {
