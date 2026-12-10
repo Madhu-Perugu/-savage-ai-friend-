@@ -4,6 +4,7 @@ import type { DesktopApiKeyStatus, DesktopUpdateStatus } from "../types/electron
 
 interface SettingsModalProps {
   isOpen: boolean;
+  isDesktop?: boolean;
   appVersion: string;
   apiKeyStatus: DesktopApiKeyStatus | null;
   updateStatus: DesktopUpdateStatus;
@@ -21,6 +22,7 @@ interface SettingsModalProps {
 
 export function SettingsModal({
   isOpen,
+  isDesktop = true,
   appVersion,
   apiKeyStatus,
   updateStatus,
@@ -73,7 +75,7 @@ export function SettingsModal({
           <div className="flex items-center gap-2.5">
             <KeyRound className="h-5 w-5 text-[#E59A2E]" />
             <h2 id="desktop-settings-title" className="font-display text-lg font-semibold">
-              Desktop Settings
+              {isDesktop ? "Desktop Settings" : "App Settings"}
             </h2>
           </div>
           <button
@@ -106,7 +108,9 @@ export function SettingsModal({
             </div>
 
             <p className="text-xs leading-relaxed text-[#A39B91]">
-              Your key is encrypted with your OS keychain and stored locally on this device.
+              {isDesktop
+                ? "Your key is encrypted with your OS keychain and stored locally on this device."
+                : "Your key is stored locally in this app's private storage on your device."}{" "}
               It is never bundled or sent anywhere except Google Gemini API.
             </p>
 
@@ -171,62 +175,66 @@ export function SettingsModal({
             </div>
           </section>
 
-          <hr className="border-[#2E2A26]" />
+          {isDesktop && (
+            <>
+              <hr className="border-[#2E2A26]" />
 
-          {/* Updates Section */}
-          <section className="flex items-center justify-between gap-3">
-            <div>
-              <div className="flex items-center gap-2 text-sm font-semibold">
-                <ShieldCheck className="h-4 w-4 text-[#E59A2E]" />
-                <span>App Version {appVersion || "0.1.0"}</span>
-              </div>
-              <p className="mt-0.5 text-xs text-[#A39B91]">
-                {updateStatus.state === "checking" && "Checking GitHub Releases for updates..."}
-                {updateStatus.state === "available" &&
-                  `Version ${updateStatus.version} is available.`}
-                {updateStatus.state === "downloading" &&
-                  `Downloading update (${updateStatus.progress ?? 0}%)...`}
-                {updateStatus.state === "downloaded" &&
-                  `Version ${updateStatus.version} ready to install on restart.`}
-                {updateStatus.state === "not-available" &&
-                  (updateStatus.message ?? "You are on the latest version.")}
-                {updateStatus.state === "error" &&
-                  (updateStatus.message ?? "Could not check for updates.")}
-                {updateStatus.state === "idle" &&
-                  "Updates are verified and delivered via GitHub Releases."}
-              </p>
-            </div>
+              {/* Updates Section */}
+              <section className="flex items-center justify-between gap-3">
+                <div>
+                  <div className="flex items-center gap-2 text-sm font-semibold">
+                    <ShieldCheck className="h-4 w-4 text-[#E59A2E]" />
+                    <span>App Version {appVersion || "0.1.0"}</span>
+                  </div>
+                  <p className="mt-0.5 text-xs text-[#A39B91]">
+                    {updateStatus.state === "checking" && "Checking GitHub Releases for updates..."}
+                    {updateStatus.state === "available" &&
+                      `Version ${updateStatus.version} is available.`}
+                    {updateStatus.state === "downloading" &&
+                      `Downloading update (${updateStatus.progress ?? 0}%)...`}
+                    {updateStatus.state === "downloaded" &&
+                      `Version ${updateStatus.version} ready to install on restart.`}
+                    {updateStatus.state === "not-available" &&
+                      (updateStatus.message ?? "You are on the latest version.")}
+                    {updateStatus.state === "error" &&
+                      (updateStatus.message ?? "Could not check for updates.")}
+                    {updateStatus.state === "idle" &&
+                      "Updates are verified and delivered via GitHub Releases."}
+                  </p>
+                </div>
 
-            <div className="shrink-0">
-              {updateStatus.state === "available" ? (
-                <button
-                  type="button"
-                  onClick={() => void onDownloadUpdate()}
-                  className="rounded-lg bg-[#E59A2E] px-3 py-1.5 text-xs font-semibold text-[#121110] hover:bg-[#F2AE44]"
-                >
-                  Download
-                </button>
-              ) : updateStatus.state === "downloaded" ? (
-                <button
-                  type="button"
-                  onClick={() => void onQuitAndInstall()}
-                  className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-[#121110] hover:bg-emerald-400"
-                >
-                  Restart &amp; Update
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  disabled={updateStatus.state === "checking" || updateStatus.state === "downloading"}
-                  onClick={() => void onCheckForUpdates()}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#3D3833] bg-[#24211E] px-3 py-1.5 text-xs font-medium text-[#F4F1EC] hover:border-[#E59A2E]/60 disabled:opacity-50"
-                >
-                  <RefreshCw className="h-3.5 w-3.5" />
-                  <span>Check</span>
-                </button>
-              )}
-            </div>
-          </section>
+                <div className="shrink-0">
+                  {updateStatus.state === "available" ? (
+                    <button
+                      type="button"
+                      onClick={() => void onDownloadUpdate()}
+                      className="rounded-lg bg-[#E59A2E] px-3 py-1.5 text-xs font-semibold text-[#121110] hover:bg-[#F2AE44]"
+                    >
+                      Download
+                    </button>
+                  ) : updateStatus.state === "downloaded" ? (
+                    <button
+                      type="button"
+                      onClick={() => void onQuitAndInstall()}
+                      className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-[#121110] hover:bg-emerald-400"
+                    >
+                      Restart &amp; Update
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={updateStatus.state === "checking" || updateStatus.state === "downloading"}
+                      onClick={() => void onCheckForUpdates()}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#3D3833] bg-[#24211E] px-3 py-1.5 text-xs font-medium text-[#F4F1EC] hover:border-[#E59A2E]/60 disabled:opacity-50"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5" />
+                      <span>Check</span>
+                    </button>
+                  )}
+                </div>
+              </section>
+            </>
+          )}
 
           <hr className="border-[#2E2A26]" />
 

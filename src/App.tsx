@@ -1,3 +1,4 @@
+import { Capacitor } from "@capacitor/core";
 import { Menu, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChatComposer } from "./components/ChatComposer";
@@ -17,6 +18,13 @@ import type {
   SavedRoast,
 } from "./types/chat";
 import type { DesktopApiKeyStatus, DesktopUpdateStatus } from "./types/electron";
+import {
+  clearAndroidApiKey,
+  loadAndroidApiKey,
+  maskApiKey,
+  saveAndroidApiKey,
+  streamDirectChat,
+} from "./utils/geminiDirect";
 import {
   createEmptyThread,
   createId,
@@ -63,6 +71,8 @@ export default function App() {
   const [confirmingClear, setConfirmingClear] = useState(false);
 
   const isDesktop = Boolean(window.desktopAPI?.isDesktop);
+  const isAndroidNative = !isDesktop && Capacitor.isNativePlatform();
+  const showAppSettings = isDesktop || isAndroidNative;
   const [desktopReady, setDesktopReady] = useState(!isDesktop);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [appVersion, setAppVersion] = useState("");
@@ -84,6 +94,20 @@ export default function App() {
       setActiveThreadId(activeThread.id);
     }
   }, [activeThread, activeThreadId]);
+
+  // Hydrate Android BYOK API key status on first mount
+  useEffect(() => {
+    if (!isAndroidNative) return;
+    const key = loadAndroidApiKey();
+    setApiKeyStatus({
+      configured: Boolean(key),
+      encryptionAvailable: true,
+      maskedKey: key ? maskApiKey(key) : null,
+    });
+    if (!key) {
+      setIsSettingsOpen(true);
+    }
+  }, [isAndroidNative]);
 
   // Hydrate desktop state from userData (with one-time migration from localStorage)
   useEffect(() => {
@@ -340,6 +364,37 @@ export default function App() {
       };
 
       try {
+        if (isAndroidNative) {
+          let accumulatedText = "";
+          await streamDirectChat({
+            mode,
+            messages: historyForApi.slice(-MAX_CLIENT_CONTEXT_MESSAGES),
+            signal: controller.signal,
+            onDelta: (delta) => {
+              accumulatedText += delta;
+              updateAssistantMessage((m) => ({
+                ...m,
+                content: accumulatedText,
+                isStreaming: true,
+              }));
+            },
+            onDone: () => {
+              updateAssistantMessage((m) => ({
+                ...m,
+                isStreaming: false,
+              }));
+            },
+            onError: (errMsg) => {
+              updateAssistantMessage((m) => ({
+                ...m,
+                isStreaming: false,
+                error: errMsg,
+              }));
+            },
+          });
+          return;
+        }
+
         const response = await fetch("/api/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -762,7 +817,7 @@ export default function App() {
         onNewChat={handleNewChat}
         onDeleteThread={handleDeleteThread}
         onSelectView={setActiveView}
-        isDesktop={isDesktop}
+        isDesktop={showAppSettings}
         hasApiKey={apiKeyStatus?.configured}
         onOpenSettings={() => setIsSettingsOpen(true)}
       />
@@ -943,33 +998,68 @@ export default function App() {
         )}
       </div>
 
-      {isDesktop && window.desktopAPI && (
+      {showAppSettings && (
         <SettingsModal
           isOpen={isSettingsOpen}
+          isDesktop={isDesktop}
           appVersion={appVersion}
           apiKeyStatus={apiKeyStatus}
           updateStatus={updateStatus}
           onClose={() => setIsSettingsOpen(false)}
           onSaveApiKey={async (key) => {
-            const res = await window.desktopAPI!.saveApiKey(key);
-            setApiKeyStatus(res.status);
-            return res;
+            if (window.desktopAPI) {
+              const res = await window.desktopAPI.saveApiKey(key);
+              setApiKeyStatus(res.status);
+              return res;
+            }
+            const res = saveAndroidApiKey(key);
+            const active = loadAndroidApiKey();
+            const status: DesktopApiKeyStatus = {
+              configured: Boolean(active),
+              encryptionAvailable: true,
+              maskedKey: active ? maskApiKey(active) : null,
+            };
+            setApiKeyStatus(status);
+            return { ...res, status };
           }}
           onClearApiKey={async () => {
-            const status = await window.desktopAPI!.clearApiKey();
-            setApiKeyStatus(status);
+            if (window.desktopAPI) {
+              const status = await window.desktopAPI.clearApiKey();
+              setApiKeyStatus(status);
+              return;
+            }
+            clearAndroidApiKey();
+            setApiKeyStatus({
+              configured: false,
+              encryptionAvailable: true,
+              maskedKey: null,
+            });
           }}
           onClearConversations={async () => {
-            await window.desktopAPI!.clearAllConversations();
+            if (window.desktopAPI) {
+              await window.desktopAPI.clearAllConversations();
+            }
             const fresh = createEmptyThread(activeMode);
             setThreads([fresh]);
             setActiveThreadId(fresh.id);
             setSavedRoasts([]);
           }}
-          onCheckForUpdates={() => window.desktopAPI!.checkForUpdates()}
-          onDownloadUpdate={() => window.desktopAPI!.downloadUpdate()}
-          onQuitAndInstall={() => window.desktopAPI!.quitAndInstall()}
-          onOpenExternal={(url) => window.desktopAPI!.openExternal(url)}
+          onCheckForUpdates={() =>
+            window.desktopAPI ? window.desktopAPI.checkForUpdates() : Promise.resolve()
+          }
+          onDownloadUpdate={() =>
+            window.desktopAPI ? window.desktopAPI.downloadUpdate() : Promise.resolve()
+          }
+          onQuitAndInstall={() =>
+            window.desktopAPI ? window.desktopAPI.quitAndInstall() : Promise.resolve()
+          }
+          onOpenExternal={async (url) => {
+            if (window.desktopAPI) {
+              await window.desktopAPI.openExternal(url);
+            } else {
+              window.open(url, "_blank", "noopener,noreferrer");
+            }
+          }}
         />
       )}
     </div>

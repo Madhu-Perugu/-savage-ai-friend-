@@ -1,7 +1,7 @@
 {
   "name": "savage-ai-friend",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "A sharp-witted, dark-themed AI chatbot and live voice companion that humorously roasts your excuses.",
   "author": "Savage AI Friend Contributors",
   "license": "MIT",
@@ -12,6 +12,7 @@
     "start": "node server.ts",
     "build": "vite build",
     "build:electron": "node scripts/build-electron.mjs",
+    "android:sync": "npm run build && npx cap sync android",
     "desktop:start": "electron .",
     "dist": "npm run build && npm run build:electron && electron-builder --publish never",
     "dist:win": "npm run build && npm run build:electron && electron-builder --win nsis --x64 --publish never",
@@ -22,6 +23,8 @@
     "lint": "tsc --noEmit"
   },
   "dependencies": {
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/core": "^9.1.1",
     "@google/genai": "^3.6.1",
     "dotenv": "^17.2.3",
     "electron-updater": "^6.8.11",
@@ -33,6 +36,7 @@
     "ws": "^8.23.0"
   },
   "devDependencies": {
+    "@capacitor/cli": "^9.1.1",
     "@tailwindcss/vite": "^4.3.3",
     "@types/express": "^4.17.21",
     "@types/node": "^22.14.0",

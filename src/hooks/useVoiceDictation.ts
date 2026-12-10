@@ -1,3 +1,4 @@
+import { Capacitor } from "@capacitor/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DictationStatus } from "../types/chat";
 import {
@@ -8,6 +9,7 @@ import {
   resampleFloat32,
   sampleAnalyserBars,
 } from "../utils/audio";
+import { connectDirectTranscribe } from "../utils/geminiDirect";
 
 const DICTATION_BAR_COUNT = 12;
 
@@ -32,6 +34,8 @@ export function useVoiceDictation({
   onUpdateInputRef.current = onUpdateInput;
 
   const wsRef = useRef<WebSocket | null>(null);
+  const directCloseRef = useRef<(() => void) | null>(null);
+  const sendAudioRef = useRef<((base64: string) => void) | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const processorRef = useRef<ScriptProcessorNode | null>(null);
@@ -81,9 +85,17 @@ export function useVoiceDictation({
       streamRef.current = null;
     }
 
+    if (directCloseRef.current) {
+      const closeFn = directCloseRef.current;
+      directCloseRef.current = null;
+      sendAudioRef.current = null;
+      closeFn();
+    }
+
     if (wsRef.current) {
       const ws = wsRef.current;
       wsRef.current = null;
+      sendAudioRef.current = null;
       ws.onmessage = null;
       ws.onerror = null;
       ws.onclose = null;
@@ -182,9 +194,6 @@ export function useVoiceDictation({
       processor.connect(zeroGain);
       zeroGain.connect(audioCtx.destination);
 
-      const ws = new WebSocket(getWebSocketUrl("/api/transcribe"));
-      wsRef.current = ws;
-
       const updateWaveform = () => {
         if (!analyserRef.current) return;
         setWaveformLevels(
@@ -193,14 +202,7 @@ export function useVoiceDictation({
         rafRef.current = requestAnimationFrame(updateWaveform);
       };
 
-      ws.onmessage = (event) => {
-        let msg: { type?: string; text?: string; message?: string };
-        try {
-          msg = JSON.parse(event.data);
-        } catch {
-          return;
-        }
-
+      const handleMsg = (msg: { type?: string; text?: string; message?: string }) => {
         if (msg.type === "ready") {
           isReadyRef.current = true;
           setStatus("listening");
@@ -233,23 +235,51 @@ export function useVoiceDictation({
         }
       };
 
-      ws.onerror = () => {
-        setError("Could not connect to the speech transcription service.");
-        teardown("error");
-      };
+      if (Capacitor.isNativePlatform()) {
+        const session = await connectDirectTranscribe({
+          onReady: () => handleMsg({ type: "ready" }),
+          onInterim: (text) => handleMsg({ type: "interim", text }),
+          onFinal: (text) => handleMsg({ type: "final", text }),
+          onError: (message) => handleMsg({ type: "error", message }),
+          onClose: () => {
+            if (directCloseRef.current) {
+              teardown("idle");
+            }
+          },
+        });
+        directCloseRef.current = session.close;
+        sendAudioRef.current = session.sendAudio;
+      } else {
+        const ws = new WebSocket(getWebSocketUrl("/api/transcribe"));
+        wsRef.current = ws;
+        sendAudioRef.current = (base64: string) => {
+          if (ws.readyState === WebSocket.OPEN) {
+            ws.send(JSON.stringify({ type: "audio", data: base64 }));
+          }
+        };
 
-      ws.onclose = () => {
-        if (wsRef.current === ws) {
-          teardown("idle");
-        }
-      };
+        ws.onmessage = (event) => {
+          try {
+            handleMsg(JSON.parse(event.data));
+          } catch {
+            // Ignore malformed messages
+          }
+        };
+
+        ws.onerror = () => {
+          setError("Could not connect to the speech transcription service.");
+          teardown("error");
+        };
+
+        ws.onclose = () => {
+          if (wsRef.current === ws) {
+            teardown("idle");
+          }
+        };
+      }
 
       processor.onaudioprocess = (event) => {
-        if (
-          !isReadyRef.current ||
-          !wsRef.current ||
-          wsRef.current.readyState !== WebSocket.OPEN
-        ) {
+        if (!isReadyRef.current || !sendAudioRef.current) {
           return;
         }
         const channel = event.inputBuffer.getChannelData(0);
@@ -259,7 +289,7 @@ export function useVoiceDictation({
           INPUT_SAMPLE_RATE
         );
         const base64 = float32ToInt16Base64(resampled);
-        wsRef.current.send(JSON.stringify({ type: "audio", data: base64 }));
+        sendAudioRef.current(base64);
       };
     } catch (err) {
       setError(getFriendlyMicError(err));

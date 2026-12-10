@@ -33,3 +33,31 @@ jobs:
 
       - name: Verify Linux AppImage packaging (unsigned dry run)
         run: npx electron-builder --linux AppImage --publish never
+
+  verify-android:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Sync Capacitor Android & build debug APK
+        run: |
+          npm run android:sync
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug

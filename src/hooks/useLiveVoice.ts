@@ -1,3 +1,4 @@
+import { Capacitor } from "@capacitor/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LiveVoiceStatus, PersonalityMode } from "../types/chat";
 import {
@@ -11,6 +12,7 @@ import {
   resampleFloat32,
   sampleAnalyserBars,
 } from "../utils/audio";
+import { connectDirectLiveVoice } from "../utils/geminiDirect";
 
 const LIVE_BAR_COUNT = 24;
 const SPEECH_RMS_THRESHOLD = 0.022;
@@ -54,6 +56,8 @@ export function useLiveVoice({ onCommitTurn }: UseLiveVoiceOptions) {
   const isSessionReadyRef = useRef(false);
 
   const wsRef = useRef<WebSocket | null>(null);
+  const directCloseRef = useRef<(() => void) | null>(null);
+  const sendAudioRef = useRef<((base64: string) => void) | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const inputCtxRef = useRef<AudioContext | null>(null);
   const outputCtxRef = useRef<AudioContext | null>(null);
@@ -186,9 +190,17 @@ export function useLiveVoice({ onCommitTurn }: UseLiveVoiceOptions) {
         streamRef.current = null;
       }
 
+      if (directCloseRef.current) {
+        const closeFn = directCloseRef.current;
+        directCloseRef.current = null;
+        sendAudioRef.current = null;
+        closeFn();
+      }
+
       if (wsRef.current) {
         const ws = wsRef.current;
         wsRef.current = null;
+        sendAudioRef.current = null;
         ws.onopen = null;
         ws.onmessage = null;
         ws.onerror = null;
@@ -304,9 +316,6 @@ export function useLiveVoice({ onCommitTurn }: UseLiveVoiceOptions) {
         processor.connect(zeroGain);
         zeroGain.connect(inputCtx.destination);
 
-        const ws = new WebSocket(getWebSocketUrl("/api/live"));
-        wsRef.current = ws;
-
         const animateWaveform = () => {
           const currentStatus = statusRef.current;
           if (currentStatus === "speaking" && outputAnalyserRef.current) {
@@ -338,29 +347,12 @@ export function useLiveVoice({ onCommitTurn }: UseLiveVoiceOptions) {
           rafRef.current = requestAnimationFrame(animateWaveform);
         };
 
-        ws.onopen = () => {
-          ws.send(
-            JSON.stringify({
-              type: "start",
-              mode,
-              recentHistory,
-            })
-          );
-        };
-
-        ws.onmessage = (event) => {
-          let msg: {
-            type?: string;
-            data?: string;
-            text?: string;
-            message?: string;
-          };
-          try {
-            msg = JSON.parse(event.data);
-          } catch {
-            return;
-          }
-
+        const handleLiveMessage = (msg: {
+          type?: string;
+          data?: string;
+          text?: string;
+          message?: string;
+        }) => {
           if (msg.type === "ready") {
             isSessionReadyRef.current = true;
             updateStatus("listening");
@@ -409,7 +401,6 @@ export function useLiveVoice({ onCommitTurn }: UseLiveVoiceOptions) {
                     turnCompleteReceivedRef.current = false;
                     updateStatus("listening");
                   } else {
-                    // Wait briefly; if no more audio arrives, return to listening
                     window.setTimeout(() => {
                       if (
                         activeSourcesRef.current.size === 0 &&
@@ -430,7 +421,6 @@ export function useLiveVoice({ onCommitTurn }: UseLiveVoiceOptions) {
           }
 
           if (msg.type === "inputTranscript" && typeof msg.text === "string") {
-            // New user speech unlocks any manual stop suppression
             suppressOutputUntilTurnResetRef.current = false;
             pendingUserTranscriptRef.current += msg.text;
             setLiveUserTranscript(pendingUserTranscriptRef.current.trim());
@@ -482,31 +472,77 @@ export function useLiveVoice({ onCommitTurn }: UseLiveVoiceOptions) {
           }
 
           if (msg.type === "closed") {
-            if (wsRef.current === ws) {
-              teardown("idle", true);
-            }
-          }
-        };
-
-        ws.onerror = () => {
-          setError(
-            "Lost connection to Live Voice. Check your network and try again."
-          );
-          teardown("error", true);
-        };
-
-        ws.onclose = () => {
-          if (wsRef.current === ws) {
             teardown("idle", true);
           }
         };
+
+        if (Capacitor.isNativePlatform()) {
+          const session = await connectDirectLiveVoice({
+            mode,
+            recentHistory,
+            onReady: () => handleLiveMessage({ type: "ready" }),
+            onAudio: (data) => handleLiveMessage({ type: "audio", data }),
+            onInputTranscript: (text) =>
+              handleLiveMessage({ type: "inputTranscript", text }),
+            onOutputTranscript: (text) =>
+              handleLiveMessage({ type: "outputTranscript", text }),
+            onInterrupted: () => handleLiveMessage({ type: "interrupted" }),
+            onTurnComplete: () => handleLiveMessage({ type: "turnComplete" }),
+            onError: (message) => handleLiveMessage({ type: "error", message }),
+            onClose: () => {
+              if (directCloseRef.current) {
+                teardown("idle", true);
+              }
+            },
+          });
+          directCloseRef.current = session.close;
+          sendAudioRef.current = session.sendAudio;
+        } else {
+          const ws = new WebSocket(getWebSocketUrl("/api/live"));
+          wsRef.current = ws;
+          sendAudioRef.current = (base64: string) => {
+            if (ws.readyState === WebSocket.OPEN) {
+              ws.send(JSON.stringify({ type: "audio", data: base64 }));
+            }
+          };
+
+          ws.onopen = () => {
+            ws.send(
+              JSON.stringify({
+                type: "start",
+                mode,
+                recentHistory,
+              })
+            );
+          };
+
+          ws.onmessage = (event) => {
+            try {
+              handleLiveMessage(JSON.parse(event.data));
+            } catch {
+              // Ignore malformed frames
+            }
+          };
+
+          ws.onerror = () => {
+            setError(
+              "Lost connection to Live Voice. Check your network and try again."
+            );
+            teardown("error", true);
+          };
+
+          ws.onclose = () => {
+            if (wsRef.current === ws) {
+              teardown("idle", true);
+            }
+          };
+        }
 
         processor.onaudioprocess = (event) => {
           if (
             !isSessionReadyRef.current ||
             isMutedRef.current ||
-            !wsRef.current ||
-            wsRef.current.readyState !== WebSocket.OPEN
+            !sendAudioRef.current
           ) {
             return;
           }
@@ -515,7 +551,6 @@ export function useLiveVoice({ onCommitTurn }: UseLiveVoiceOptions) {
           const rms = computeRms(channel);
 
           if (rms > SPEECH_RMS_THRESHOLD) {
-            // If user starts speaking after a manual stop, allow next AI turn
             if (suppressOutputUntilTurnResetRef.current) {
               suppressOutputUntilTurnResetRef.current = false;
             }
@@ -531,7 +566,7 @@ export function useLiveVoice({ onCommitTurn }: UseLiveVoiceOptions) {
             INPUT_SAMPLE_RATE
           );
           const base64 = float32ToInt16Base64(resampled);
-          wsRef.current.send(JSON.stringify({ type: "audio", data: base64 }));
+          sendAudioRef.current(base64);
         };
       } catch (err) {
         setError(getFriendlyMicError(err));
