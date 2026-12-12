@@ -5,6 +5,7 @@ import {
   Check,
   Copy,
   RotateCcw,
+  Share2,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { PERSONAS } from "../data/personas";
@@ -297,6 +298,22 @@ export function ChatStage({
                             <span>Copy</span>
                           </>
                         )}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const shareText = `${message.content}\n\n— Savage AI Friend`;
+                          if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+                            void navigator.share({ title: "Savage AI Friend Roast", text: shareText }).catch(() => {});
+                          } else {
+                            void handleCopy(message.id, shareText);
+                          }
+                        }}
+                        className="inline-flex min-h-[32px] items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium text-[#A39B91] transition-colors duration-150 hover:bg-[#1D1A18] hover:text-[#F4F1EC] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E59A2E]"
+                      >
+                        <Share2 className="h-3.5 w-3.5" />
+                        <span>Share</span>
                       </button>
                     </div>
                   )}

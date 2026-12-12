@@ -19,6 +19,10 @@ function maskKey(key: string): string {
   return `${key.slice(0, 4)}••••${key.slice(-4)}`;
 }
 
+function isEncryptionReady(): boolean {
+  return safeStorage.isEncryptionAvailable();
+}
+
 export class SecretStore {
   private readonly secretsPath: string;
   private cachedKey: string | undefined;
@@ -34,7 +38,7 @@ export class SecretStore {
     if (!fs.existsSync(this.secretsPath)) {
       return undefined;
     }
-    if (!safeStorage.isEncryptionAvailable()) {
+    if (!isEncryptionReady()) {
       return undefined;
     }
     try {
@@ -55,7 +59,7 @@ export class SecretStore {
   }
 
   getStatus(): ApiKeyStatus {
-    const encryptionAvailable = safeStorage.isEncryptionAvailable();
+    const encryptionAvailable = isEncryptionReady();
     const key = this.getActiveKey();
     const valid = Boolean(key && key !== "MY_GEMINI_API_KEY");
     return {
@@ -75,7 +79,7 @@ export class SecretStore {
       };
     }
 
-    if (!safeStorage.isEncryptionAvailable()) {
+    if (!isEncryptionReady()) {
       return {
         ok: false,
         error:

@@ -1,4 +1,4 @@
-import { Bookmark, Check, Copy, Search, Trash2 } from "lucide-react";
+import { Bookmark, Check, Copy, Search, Share2, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { PERSONA_ORDER, PERSONAS } from "../data/personas";
 import type { PersonalityMode, SavedRoast } from "../types/chat";
@@ -204,6 +204,25 @@ export function SavedRoastsView({
                                 <span>Copy</span>
                               </>
                             )}
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const shareText = roast.excusePrompt
+                                ? `Excuse: "${roast.excusePrompt}"\n\nRoast: ${roast.roastContent}\n\n— Savage AI Friend`
+                                : `${roast.roastContent}\n\n— Savage AI Friend`;
+                              if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+                                void navigator.share({ title: "Savage AI Friend Roast", text: shareText }).catch(() => {});
+                              } else {
+                                void handleCopy(roast.id, shareText);
+                              }
+                            }}
+                            aria-label="Share saved roast"
+                            className="inline-flex min-h-[32px] items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium text-[#A39B91] transition-colors hover:bg-[#24211E] hover:text-[#F4F1EC] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E59A2E]"
+                          >
+                            <Share2 className="h-3.5 w-3.5" />
+                            <span>Share</span>
                           </button>
 
                           <button

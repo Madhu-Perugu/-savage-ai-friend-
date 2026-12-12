@@ -9,6 +9,7 @@ import {
   resampleFloat32,
   sampleAnalyserBars,
 } from "../utils/audio";
+import { hasHostedBackend } from "../utils/api";
 import { connectDirectTranscribe } from "../utils/geminiDirect";
 
 const DICTATION_BAR_COUNT = 12;
@@ -235,7 +236,7 @@ export function useVoiceDictation({
         }
       };
 
-      if (Capacitor.isNativePlatform()) {
+      if (Capacitor.isNativePlatform() && !hasHostedBackend()) {
         const session = await connectDirectTranscribe({
           onReady: () => handleMsg({ type: "ready" }),
           onInterim: (text) => handleMsg({ type: "interim", text }),

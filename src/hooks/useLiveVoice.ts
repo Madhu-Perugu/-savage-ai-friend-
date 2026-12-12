@@ -12,6 +12,7 @@ import {
   resampleFloat32,
   sampleAnalyserBars,
 } from "../utils/audio";
+import { hasHostedBackend } from "../utils/api";
 import { connectDirectLiveVoice } from "../utils/geminiDirect";
 
 const LIVE_BAR_COUNT = 24;
@@ -476,7 +477,7 @@ export function useLiveVoice({ onCommitTurn }: UseLiveVoiceOptions) {
           }
         };
 
-        if (Capacitor.isNativePlatform()) {
+        if (Capacitor.isNativePlatform() && !hasHostedBackend()) {
           const session = await connectDirectLiveVoice({
             mode,
             recentHistory,

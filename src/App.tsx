@@ -18,6 +18,7 @@ import type {
   SavedRoast,
 } from "./types/chat";
 import type { DesktopApiKeyStatus, DesktopUpdateStatus } from "./types/electron";
+import { getApiUrl, hasHostedBackend } from "./utils/api";
 import {
   clearAndroidApiKey,
   loadAndroidApiKey,
@@ -72,6 +73,7 @@ export default function App() {
 
   const isDesktop = Boolean(window.desktopAPI?.isDesktop);
   const isAndroidNative = !isDesktop && Capacitor.isNativePlatform();
+  const useDirectAndroid = isAndroidNative && !hasHostedBackend();
   const showAppSettings = isDesktop || isAndroidNative;
   const [desktopReady, setDesktopReady] = useState(!isDesktop);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -95,9 +97,9 @@ export default function App() {
     }
   }, [activeThread, activeThreadId]);
 
-  // Hydrate Android BYOK API key status on first mount
+  // Hydrate Android BYOK API key status on first mount (skipped when using a hosted backend)
   useEffect(() => {
-    if (!isAndroidNative) return;
+    if (!useDirectAndroid) return;
     const key = loadAndroidApiKey();
     setApiKeyStatus({
       configured: Boolean(key),
@@ -107,7 +109,7 @@ export default function App() {
     if (!key) {
       setIsSettingsOpen(true);
     }
-  }, [isAndroidNative]);
+  }, [useDirectAndroid]);
 
   // Hydrate desktop state from userData (with one-time migration from localStorage)
   useEffect(() => {
@@ -364,7 +366,7 @@ export default function App() {
       };
 
       try {
-        if (isAndroidNative) {
+        if (useDirectAndroid) {
           let accumulatedText = "";
           await streamDirectChat({
             mode,
@@ -395,7 +397,7 @@ export default function App() {
           return;
         }
 
-        const response = await fetch("/api/chat", {
+        const response = await fetch(getApiUrl("/api/chat"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -1043,6 +1045,51 @@ export default function App() {
             setThreads([fresh]);
             setActiveThreadId(fresh.id);
             setSavedRoasts([]);
+          }}
+          onExportData={() => {
+            const payload = {
+              app: "savage-ai-friend",
+              exportedAt: new Date().toISOString(),
+              activeMode,
+              threads,
+              savedRoasts,
+            };
+            const blob = new Blob([JSON.stringify(payload, null, 2)], {
+              type: "application/json",
+            });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement("a");
+            a.href = url;
+            a.download = `savage-ai-friend-backup-${new Date().toISOString().slice(0, 10)}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+          }}
+          onImportData={(jsonText) => {
+            try {
+              const parsed = JSON.parse(jsonText) as {
+                activeMode?: unknown;
+                threads?: unknown;
+                savedRoasts?: unknown;
+              };
+              const importedMode = isValidMode(parsed.activeMode)
+                ? parsed.activeMode
+                : activeMode;
+              const importedThreads = sanitizeThreads(parsed.threads, importedMode);
+              const importedRoasts = sanitizeSavedRoasts(parsed.savedRoasts);
+              setActiveMode(importedMode);
+              setThreads(importedThreads);
+              setActiveThreadId(importedThreads[0].id);
+              setSavedRoasts(importedRoasts);
+              return {
+                ok: true,
+                message: `Restored ${importedThreads.length} chat(s) and ${importedRoasts.length} saved roast(s).`,
+              };
+            } catch {
+              return {
+                ok: false,
+                message: "Invalid backup JSON file.",
+              };
+            }
           }}
           onCheckForUpdates={() =>
             window.desktopAPI ? window.desktopAPI.checkForUpdates() : Promise.resolve()

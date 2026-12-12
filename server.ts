@@ -218,6 +218,117 @@ function hasValidSessionCookie(
   return cookies.includes(`savage_session=${sessionToken}`);
 }
 
+function getOmniRouteConfig() {
+  const baseUrl = process.env.OMNIROUTE_BASE_URL?.trim().replace(/\/+$/, "");
+  if (!baseUrl) return null;
+  return {
+    baseUrl,
+    apiKey: process.env.OMNIROUTE_API_KEY?.trim() || "",
+    model: process.env.OMNIROUTE_MODEL?.trim() || "auto",
+  };
+}
+
+function createRateLimiter(maxPerMinute: number) {
+  const buckets = new Map<string, { count: number; resetAt: number }>();
+  return (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const ip =
+      (typeof req.headers["x-forwarded-for"] === "string"
+        ? req.headers["x-forwarded-for"].split(",")[0].trim()
+        : undefined) ??
+      req.socket.remoteAddress ??
+      "unknown";
+    const now = Date.now();
+    const existing = buckets.get(ip);
+    if (!existing || now > existing.resetAt) {
+      buckets.set(ip, { count: 1, resetAt: now + 60_000 });
+      next();
+      return;
+    }
+    if (existing.count >= maxPerMinute) {
+      res.status(429).json({
+        error: "Too many requests right now. Please wait a minute and try again.",
+      });
+      return;
+    }
+    existing.count += 1;
+    next();
+  };
+}
+
+async function streamOmniRouteChat(params: {
+  config: NonNullable<ReturnType<typeof getOmniRouteConfig>>;
+  mode: PersonalityMode;
+  messages: IncomingMessage[];
+  writeEvent: (payload: Record<string, unknown>) => void;
+  isDisconnected: () => boolean;
+}): Promise<boolean> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+  if (params.config.apiKey) {
+    headers.Authorization = `Bearer ${params.config.apiKey}`;
+  }
+
+  const upstream = await fetch(`${params.config.baseUrl}/chat/completions`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      model: params.config.model,
+      stream: true,
+      messages: [
+        { role: "system", content: PERSONA_INSTRUCTIONS[params.mode] },
+        ...params.messages.map((m) => ({
+          role: m.role,
+          content: m.content,
+        })),
+      ],
+    }),
+  });
+
+  if (!upstream.ok || !upstream.body) {
+    throw new Error(`OmniRoute returned HTTP ${upstream.status}`);
+  }
+
+  const reader = upstream.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let emittedAny = false;
+
+  while (true) {
+    if (params.isDisconnected()) {
+      await reader.cancel().catch(() => {});
+      break;
+    }
+    const { value, done } = await reader.read();
+    if (done) break;
+
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop() ?? "";
+
+    for (const rawLine of lines) {
+      const line = rawLine.trim();
+      if (!line.startsWith("data:")) continue;
+      const data = line.slice(5).trim();
+      if (!data || data === "[DONE]") continue;
+      try {
+        const parsed = JSON.parse(data) as {
+          choices?: Array<{ delta?: { content?: string } }>;
+        };
+        const delta = parsed.choices?.[0]?.delta?.content;
+        if (delta) {
+          emittedAny = true;
+          params.writeEvent({ delta });
+        }
+      } catch {
+        // Ignore malformed SSE chunks
+      }
+    }
+  }
+
+  return emittedAny;
+}
+
 export async function startAppServer(
   options: ServerOptions = {}
 ): Promise<RunningServer> {
@@ -226,9 +337,26 @@ export async function startAppServer(
   const requestedPort = options.port ?? (isDesktop ? 0 : DEFAULT_PORT);
   const sessionToken = options.sessionToken;
   const getApiKey = options.getApiKey;
+  const omniRoute = isDesktop ? null : getOmniRouteConfig();
+  const allowedOrigin = process.env.ALLOWED_ORIGIN?.trim() || "*";
+  const rateLimitPerMin = Number(process.env.RATE_LIMIT_PER_MIN) || 60;
 
   const app = express();
   app.use(express.json({ limit: "512kb" }));
+
+  if (!isDesktop) {
+    app.use("/api", (req, res, next) => {
+      res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
+      res.setHeader("Access-Control-Allow-Methods", "GET,POST,OPTIONS");
+      res.setHeader("Access-Control-Allow-Headers", "Content-Type,Authorization");
+      if (req.method === "OPTIONS") {
+        res.sendStatus(204);
+        return;
+      }
+      next();
+    });
+    app.use("/api/chat", createRateLimiter(rateLimitPerMin));
+  }
 
   if (sessionToken) {
     app.use("/api", (req, res, next) => {
@@ -242,12 +370,15 @@ export async function startAppServer(
 
   app.get("/api/health", (_req, res) => {
     const activeKey = getApiKey?.() ?? process.env.GEMINI_API_KEY;
-    const hasApiKey = Boolean(activeKey && activeKey !== "MY_GEMINI_API_KEY");
+    const hasGeminiKey = Boolean(activeKey && activeKey !== "MY_GEMINI_API_KEY");
+    const hasOmniRoute = Boolean(omniRoute);
     res.json({
       ok: true,
-      hasApiKey,
+      provider: hasOmniRoute ? "omniroute" : "gemini",
+      hasApiKey: hasOmniRoute || hasGeminiKey,
+      hasLiveVoice: hasGeminiKey,
       isDesktop,
-      textModel: TEXT_MODEL_NAME,
+      textModel: hasOmniRoute ? omniRoute!.model : TEXT_MODEL_NAME,
       liveModel: LIVE_AUDIO_MODEL_NAME,
       transcribeModel: LIVE_TRANSCRIBE_MODEL_NAME,
     });
@@ -268,13 +399,15 @@ export async function startAppServer(
       return;
     }
 
-    let ai: GoogleGenAI;
-    try {
-      ai = getGeminiClient(undefined, getApiKey);
-    } catch (err) {
-      const classified = classifyGeminiError(err, isDesktop);
-      res.status(classified.status).json({ error: classified.message });
-      return;
+    let ai: GoogleGenAI | null = null;
+    if (!omniRoute) {
+      try {
+        ai = getGeminiClient(undefined, getApiKey);
+      } catch (err) {
+        const classified = classifyGeminiError(err, isDesktop);
+        res.status(classified.status).json({ error: classified.message });
+        return;
+      }
     }
 
     res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
@@ -297,31 +430,42 @@ export async function startAppServer(
     };
 
     try {
-      const contents = sanitized.map((msg) => ({
-        role: msg.role === "assistant" ? "model" : "user",
-        parts: [{ text: msg.content }],
-      }));
-
-      const stream = await ai.models.generateContentStream({
-        model: TEXT_MODEL_NAME,
-        contents,
-        config: {
-          systemInstruction: PERSONA_INSTRUCTIONS[mode],
-          thinkingConfig: {
-            thinkingLevel: ThinkingLevel.MINIMAL,
-          },
-        },
-      });
-
       let emittedAnyText = false;
-      for await (const chunk of stream) {
-        if (clientDisconnected) {
-          break;
-        }
-        const delta = chunk.text;
-        if (delta) {
-          emittedAnyText = true;
-          writeEvent({ delta });
+
+      if (omniRoute) {
+        emittedAnyText = await streamOmniRouteChat({
+          config: omniRoute,
+          mode,
+          messages: sanitized,
+          writeEvent,
+          isDisconnected: () => clientDisconnected,
+        });
+      } else if (ai) {
+        const contents = sanitized.map((msg) => ({
+          role: msg.role === "assistant" ? "model" : "user",
+          parts: [{ text: msg.content }],
+        }));
+
+        const stream = await ai.models.generateContentStream({
+          model: TEXT_MODEL_NAME,
+          contents,
+          config: {
+            systemInstruction: PERSONA_INSTRUCTIONS[mode],
+            thinkingConfig: {
+              thinkingLevel: ThinkingLevel.MINIMAL,
+            },
+          },
+        });
+
+        for await (const chunk of stream) {
+          if (clientDisconnected) {
+            break;
+          }
+          const delta = chunk.text;
+          if (delta) {
+            emittedAnyText = true;
+            writeEvent({ delta });
+          }
         }
       }
 

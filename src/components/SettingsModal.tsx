@@ -1,5 +1,15 @@
-import { CheckCircle2, ExternalLink, KeyRound, RefreshCw, ShieldCheck, Trash2, X } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import {
+  CheckCircle2,
+  Download,
+  ExternalLink,
+  KeyRound,
+  RefreshCw,
+  ShieldCheck,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react";
+import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import type { DesktopApiKeyStatus, DesktopUpdateStatus } from "../types/electron";
 
 interface SettingsModalProps {
@@ -14,6 +24,8 @@ interface SettingsModalProps {
   ) => Promise<{ ok: boolean; error?: string; status: DesktopApiKeyStatus }>;
   onClearApiKey: () => Promise<void>;
   onClearConversations: () => Promise<void>;
+  onExportData?: () => void;
+  onImportData?: (jsonText: string) => { ok: boolean; message: string };
   onCheckForUpdates: () => Promise<void>;
   onDownloadUpdate: () => Promise<void>;
   onQuitAndInstall: () => Promise<void>;
@@ -30,6 +42,8 @@ export function SettingsModal({
   onSaveApiKey,
   onClearApiKey,
   onClearConversations,
+  onExportData,
+  onImportData,
   onCheckForUpdates,
   onDownloadUpdate,
   onQuitAndInstall,
@@ -40,6 +54,8 @@ export function SettingsModal({
   const [error, setError] = useState<string | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
   const [confirmClearData, setConfirmClearData] = useState(false);
+  const [backupNotice, setBackupNotice] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   if (!isOpen) return null;
 
@@ -239,42 +255,98 @@ export function SettingsModal({
           <hr className="border-[#2E2A26]" />
 
           {/* Local Data Controls */}
-          <section className="flex items-center justify-between gap-3">
-            <div>
-              <h3 className="text-sm font-semibold text-[#F4F1EC]">Local History</h3>
-              <p className="text-xs text-[#A39B91]">
-                Conversations and saved roasts are stored locally on this machine.
-              </p>
+          <section className="space-y-3">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold text-[#F4F1EC]">Local History</h3>
+                <p className="text-xs text-[#A39B91]">
+                  Conversations and saved roasts are stored locally on this device.
+                </p>
+              </div>
+
+              {!confirmClearData ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmClearData(true)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#3D3833] px-3 py-1.5 text-xs font-medium text-[#A39B91] hover:border-[#E05252]/60 hover:text-[#E05252]"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  <span>Clear Data</span>
+                </button>
+              ) : (
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await onClearConversations();
+                      setConfirmClearData(false);
+                    }}
+                    className="rounded-lg bg-[#E05252] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#c94545]"
+                  >
+                    Confirm
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClearData(false)}
+                    className="rounded-lg border border-[#3D3833] px-2.5 py-1.5 text-xs text-[#A39B91]"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
             </div>
 
-            {!confirmClearData ? (
-              <button
-                type="button"
-                onClick={() => setConfirmClearData(true)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#3D3833] px-3 py-1.5 text-xs font-medium text-[#A39B91] hover:border-[#E05252]/60 hover:text-[#E05252]"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                <span>Clear Data</span>
-              </button>
-            ) : (
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={async () => {
-                    await onClearConversations();
-                    setConfirmClearData(false);
-                  }}
-                  className="rounded-lg bg-[#E05252] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#c94545]"
-                >
-                  Confirm
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setConfirmClearData(false)}
-                  className="rounded-lg border border-[#3D3833] px-2.5 py-1.5 text-xs text-[#A39B91]"
-                >
-                  Cancel
-                </button>
+            {(onExportData || onImportData) && (
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                {onExportData && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBackupNotice(null);
+                      onExportData();
+                      setBackupNotice("Backup exported as JSON.");
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-[#3D3833] bg-[#24211E] px-3 py-1.5 text-xs font-medium text-[#F4F1EC] hover:border-[#E59A2E]/60"
+                  >
+                    <Download className="h-3.5 w-3.5 text-[#E59A2E]" />
+                    <span>Export Backup</span>
+                  </button>
+                )}
+
+                {onImportData && (
+                  <>
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      accept="application/json,.json"
+                      className="hidden"
+                      onChange={async (e: ChangeEvent<HTMLInputElement>) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        if (!file) return;
+                        try {
+                          const text = await file.text();
+                          const res = onImportData(text);
+                          setBackupNotice(res.message);
+                        } catch {
+                          setBackupNotice("Could not read selected backup file.");
+                        }
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#3D3833] bg-[#24211E] px-3 py-1.5 text-xs font-medium text-[#F4F1EC] hover:border-[#E59A2E]/60"
+                    >
+                      <Upload className="h-3.5 w-3.5 text-[#E59A2E]" />
+                      <span>Import Backup</span>
+                    </button>
+                  </>
+                )}
+
+                {backupNotice && (
+                  <span className="text-xs text-[#A39B91]">{backupNotice}</span>
+                )}
               </div>
             )}
           </section>

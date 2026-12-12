@@ -1,13 +1,7 @@
 export const INPUT_SAMPLE_RATE = 16000;
 export const OUTPUT_SAMPLE_RATE = 24000;
 
-/**
- * Builds a ws:// or wss:// URL matching the current page origin.
- */
-export function getWebSocketUrl(pathname: string): string {
-  const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-  return `${protocol}//${window.location.host}${pathname}`;
-}
+export { getWebSocketUrl } from "./api";
 
 /**
  * Resamples mono Float32 PCM audio from sourceSampleRate to targetSampleRate
