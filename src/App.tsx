@@ -1,11 +1,9 @@
 import { Capacitor } from "@capacitor/core";
 import { Menu, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChatComposer } from "./components/ChatComposer";
 import { ChatStage } from "./components/ChatStage";
 import { LiveVoicePanel } from "./components/LiveVoicePanel";
-import { SavedRoastsView } from "./components/SavedRoastsView";
-import { SettingsModal } from "./components/SettingsModal";
 import { Sidebar } from "./components/Sidebar";
 import { PERSONAS } from "./data/personas";
 import { useLiveVoice } from "./hooks/useLiveVoice";
@@ -15,33 +13,43 @@ import type {
   ChatMessage,
   ChatThread,
   PersonalityMode,
+  RoastIntensity,
   SavedRoast,
 } from "./types/chat";
 import type { DesktopApiKeyStatus, DesktopUpdateStatus } from "./types/electron";
 import { getApiUrl, hasHostedBackend } from "./utils/api";
 import {
-  clearAndroidApiKey,
-  loadAndroidApiKey,
-  maskApiKey,
-  saveAndroidApiKey,
-  streamDirectChat,
-} from "./utils/geminiDirect";
-import {
+  type AccountabilityStreak,
   createEmptyThread,
   createId,
   deriveThreadTitle,
   isValidMode,
   loadActiveMode,
   loadActiveThreadId,
+  loadRoastIntensity,
   loadSavedRoasts,
+  loadStreak,
   loadThreads,
+  recordStreakCheckIn,
   sanitizeSavedRoasts,
   sanitizeThreads,
   saveActiveMode,
   saveActiveThreadId,
+  saveRoastIntensity,
   saveSavedRoasts,
   saveThreads,
 } from "./utils/storage";
+
+const SavedRoastsView = lazy(() =>
+  import("./components/SavedRoastsView").then((m) => ({
+    default: m.SavedRoastsView,
+  }))
+);
+const SettingsModal = lazy(() =>
+  import("./components/SettingsModal").then((m) => ({
+    default: m.SettingsModal,
+  }))
+);
 
 const MAX_CLIENT_CONTEXT_MESSAGES = 10;
 
@@ -64,6 +72,12 @@ export default function App() {
   );
   const [savedRoasts, setSavedRoasts] = useState<SavedRoast[]>(() =>
     loadSavedRoasts()
+  );
+  const [roastIntensity, setRoastIntensity] = useState<RoastIntensity>(() =>
+    loadRoastIntensity()
+  );
+  const [streak, setStreak] = useState<AccountabilityStreak>(() =>
+    loadStreak()
   );
   const [activeView, setActiveView] = useState<AppView>("chat");
   const [composerValue, setComposerValue] = useState("");
@@ -100,15 +114,22 @@ export default function App() {
   // Hydrate Android BYOK API key status on first mount (skipped when using a hosted backend)
   useEffect(() => {
     if (!useDirectAndroid) return;
-    const key = loadAndroidApiKey();
-    setApiKeyStatus({
-      configured: Boolean(key),
-      encryptionAvailable: true,
-      maskedKey: key ? maskApiKey(key) : null,
+    let cancelled = false;
+    void import("./utils/geminiDirect").then(({ loadAndroidApiKey, maskApiKey }) => {
+      if (cancelled) return;
+      const key = loadAndroidApiKey();
+      setApiKeyStatus({
+        configured: Boolean(key),
+        encryptionAvailable: true,
+        maskedKey: key ? maskApiKey(key) : null,
+      });
+      if (!key) {
+        setIsSettingsOpen(true);
+      }
     });
-    if (!key) {
-      setIsSettingsOpen(true);
-    }
+    return () => {
+      cancelled = true;
+    };
   }, [useDirectAndroid]);
 
   // Hydrate desktop state from userData (with one-time migration from localStorage)
@@ -201,6 +222,10 @@ export default function App() {
       void window.desktopAPI.saveState({ savedRoasts });
     }
   }, [savedRoasts, desktopReady]);
+
+  useEffect(() => {
+    saveRoastIntensity(roastIntensity);
+  }, [roastIntensity]);
 
   useEffect(() => {
     setConfirmingClear(false);
@@ -367,9 +392,11 @@ export default function App() {
 
       try {
         if (useDirectAndroid) {
+          const { streamDirectChat } = await import("./utils/geminiDirect");
           let accumulatedText = "";
           await streamDirectChat({
             mode,
+            intensity: roastIntensity,
             messages: historyForApi.slice(-MAX_CLIENT_CONTEXT_MESSAGES),
             signal: controller.signal,
             onDelta: (delta) => {
@@ -402,6 +429,7 @@ export default function App() {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             mode,
+            intensity: roastIntensity,
             messages: historyForApi.slice(-MAX_CLIENT_CONTEXT_MESSAGES),
           }),
           signal: controller.signal,
@@ -821,6 +849,7 @@ export default function App() {
         onSelectView={setActiveView}
         isDesktop={showAppSettings}
         hasApiKey={apiKeyStatus?.configured}
+        streakCount={streak.count}
         onOpenSettings={() => setIsSettingsOpen(true)}
       />
 
@@ -859,6 +888,34 @@ export default function App() {
 
           {/* Right Action Zone */}
           <div className="flex shrink-0 items-center gap-2">
+            {activeView === "chat" && (
+              <div
+                role="group"
+                aria-label="Roast intensity"
+                className="hidden sm:inline-flex items-center rounded-lg border border-[#2E2A26] bg-[#181614] p-0.5 text-[11px] font-medium"
+              >
+                {(
+                  [
+                    { id: "mild", label: "Mild" },
+                    { id: "standard", label: "Std" },
+                    { id: "extra_crispy", label: "Crispy" },
+                  ] as const
+                ).map((lvl) => (
+                  <button
+                    key={lvl.id}
+                    type="button"
+                    onClick={() => setRoastIntensity(lvl.id)}
+                    className={`rounded-md px-2 py-1 transition-colors ${
+                      roastIntensity === lvl.id
+                        ? "bg-[#E59A2E]/20 text-[#F2AE44]"
+                        : "text-[#7B736A] hover:text-[#D4CFC7]"
+                    }`}
+                  >
+                    {lvl.label}
+                  </button>
+                ))}
+              </div>
+            )}
             {activeView === "chat" ? (
               confirmingClear ? (
                 <div className="flex items-center gap-2">
@@ -940,11 +997,13 @@ export default function App() {
           )}
 
         {activeView === "saved" ? (
-          <SavedRoastsView
-            savedRoasts={savedRoasts}
-            onRemoveRoast={handleRemoveSavedRoast}
-            onBackToChat={() => setActiveView("chat")}
-          />
+          <Suspense fallback={<div className="flex-1 bg-[#121110]" />}>
+            <SavedRoastsView
+              savedRoasts={savedRoasts}
+              onRemoveRoast={handleRemoveSavedRoast}
+              onBackToChat={() => setActiveView("chat")}
+            />
+          </Suspense>
         ) : (
           <main className="flex min-h-0 flex-1 flex-col">
             {/* Focused Live Voice Panel Docked Above Chat */}
@@ -971,12 +1030,17 @@ export default function App() {
             <ChatStage
               messages={activeThread?.messages ?? []}
               activeMode={activeMode}
+              roastIntensity={roastIntensity}
               isStreaming={isStreaming}
               savedMessageIds={savedMessageIds}
               onSelectMode={handleSelectMode}
               onSelectStarter={(prompt) => handleSendMessage(prompt)}
               onToggleBookmark={handleToggleBookmark}
               onRetryMessage={handleRetryMessage}
+              onMarkDone={() => setStreak((prev) => recordStreakCheckIn(prev))}
+              onMarkFlaked={() =>
+                handleSendMessage("I flaked on that. Give me a quick reality check.")
+              }
             />
 
             <ChatComposer
@@ -1000,43 +1064,48 @@ export default function App() {
         )}
       </div>
 
-      {showAppSettings && (
-        <SettingsModal
-          isOpen={isSettingsOpen}
-          isDesktop={isDesktop}
-          appVersion={appVersion}
-          apiKeyStatus={apiKeyStatus}
-          updateStatus={updateStatus}
-          onClose={() => setIsSettingsOpen(false)}
-          onSaveApiKey={async (key) => {
-            if (window.desktopAPI) {
-              const res = await window.desktopAPI.saveApiKey(key);
-              setApiKeyStatus(res.status);
-              return res;
-            }
-            const res = saveAndroidApiKey(key);
-            const active = loadAndroidApiKey();
-            const status: DesktopApiKeyStatus = {
-              configured: Boolean(active),
-              encryptionAvailable: true,
-              maskedKey: active ? maskApiKey(active) : null,
-            };
-            setApiKeyStatus(status);
-            return { ...res, status };
-          }}
-          onClearApiKey={async () => {
-            if (window.desktopAPI) {
-              const status = await window.desktopAPI.clearApiKey();
+      {showAppSettings && isSettingsOpen && (
+        <Suspense fallback={null}>
+          <SettingsModal
+            isOpen={isSettingsOpen}
+            isDesktop={isDesktop}
+            appVersion={appVersion}
+            apiKeyStatus={apiKeyStatus}
+            updateStatus={updateStatus}
+            onClose={() => setIsSettingsOpen(false)}
+            onSaveApiKey={async (key) => {
+              if (window.desktopAPI) {
+                const res = await window.desktopAPI.saveApiKey(key);
+                setApiKeyStatus(res.status);
+                return res;
+              }
+              const { loadAndroidApiKey, maskApiKey, saveAndroidApiKey } = await import(
+                "./utils/geminiDirect"
+              );
+              const res = saveAndroidApiKey(key);
+              const active = loadAndroidApiKey();
+              const status: DesktopApiKeyStatus = {
+                configured: Boolean(active),
+                encryptionAvailable: true,
+                maskedKey: active ? maskApiKey(active) : null,
+              };
               setApiKeyStatus(status);
-              return;
-            }
-            clearAndroidApiKey();
-            setApiKeyStatus({
-              configured: false,
-              encryptionAvailable: true,
-              maskedKey: null,
-            });
-          }}
+              return { ...res, status };
+            }}
+            onClearApiKey={async () => {
+              if (window.desktopAPI) {
+                const status = await window.desktopAPI.clearApiKey();
+                setApiKeyStatus(status);
+                return;
+              }
+              const { clearAndroidApiKey } = await import("./utils/geminiDirect");
+              clearAndroidApiKey();
+              setApiKeyStatus({
+                configured: false,
+                encryptionAvailable: true,
+                maskedKey: null,
+              });
+            }}
           onClearConversations={async () => {
             if (window.desktopAPI) {
               await window.desktopAPI.clearAllConversations();
@@ -1108,6 +1177,7 @@ export default function App() {
             }
           }}
         />
+        </Suspense>
       )}
     </div>
   );

@@ -13,6 +13,20 @@ import {
 } from "@google/genai";
 
 type PersonalityMode = "savage" | "friendly" | "ruthless_mentor";
+type RoastIntensity = "mild" | "standard" | "extra_crispy";
+
+const INTENSITY_GUIDANCE: Record<RoastIntensity, string> = {
+  mild: "\n\nIntensity: MILD — keep the teasing gentle, light, and playful.",
+  standard: "",
+  extra_crispy:
+    "\n\nIntensity: EXTRA CRISPY — turn the comedic sarcasm and deadpan exaggeration up to 11 (still strictly attacking only the excuse, never the user's worth).",
+};
+
+function getSystemInstruction(mode: PersonalityMode, intensity?: unknown): string {
+  const level: RoastIntensity =
+    intensity === "mild" || intensity === "extra_crispy" ? intensity : "standard";
+  return `${PERSONA_INSTRUCTIONS[mode]}${INTENSITY_GUIDANCE[level]}`;
+}
 
 interface IncomingMessage {
   role: "user" | "assistant";
@@ -258,6 +272,7 @@ function createRateLimiter(maxPerMinute: number) {
 async function streamOmniRouteChat(params: {
   config: NonNullable<ReturnType<typeof getOmniRouteConfig>>;
   mode: PersonalityMode;
+  intensity?: unknown;
   messages: IncomingMessage[];
   writeEvent: (payload: Record<string, unknown>) => void;
   isDisconnected: () => boolean;
@@ -276,7 +291,7 @@ async function streamOmniRouteChat(params: {
       model: params.config.model,
       stream: true,
       messages: [
-        { role: "system", content: PERSONA_INSTRUCTIONS[params.mode] },
+        { role: "system", content: getSystemInstruction(params.mode, params.intensity) },
         ...params.messages.map((m) => ({
           role: m.role,
           content: m.content,
@@ -386,7 +401,7 @@ export async function startAppServer(
 
   // Fast streaming text chat endpoint
   app.post("/api/chat", async (req, res) => {
-    const { mode, messages } = req.body ?? {};
+    const { mode, intensity, messages } = req.body ?? {};
 
     if (!isValidMode(mode)) {
       res.status(400).json({ error: "Invalid personality mode." });
@@ -436,6 +451,7 @@ export async function startAppServer(
         emittedAnyText = await streamOmniRouteChat({
           config: omniRoute,
           mode,
+          intensity,
           messages: sanitized,
           writeEvent,
           isDisconnected: () => clientDisconnected,
@@ -450,7 +466,7 @@ export async function startAppServer(
           model: TEXT_MODEL_NAME,
           contents,
           config: {
-            systemInstruction: PERSONA_INSTRUCTIONS[mode],
+            systemInstruction: getSystemInstruction(mode, intensity),
             thinkingConfig: {
               thinkingLevel: ThinkingLevel.MINIMAL,
             },

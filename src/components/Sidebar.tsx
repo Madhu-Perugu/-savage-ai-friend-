@@ -1,4 +1,4 @@
-import { Bookmark, MessageSquare, Plus, Settings, Trash2, X } from "lucide-react";
+import { Bookmark, Flame, MessageSquare, Plus, Settings, Trash2, X } from "lucide-react";
 import { PERSONAS } from "../data/personas";
 import type { AppView, ChatThread } from "../types/chat";
 import { formatRelativeDate } from "../utils/storage";
@@ -16,6 +16,7 @@ interface SidebarProps {
   onSelectView: (view: AppView) => void;
   isDesktop?: boolean;
   hasApiKey?: boolean;
+  streakCount?: number;
   onOpenSettings?: () => void;
 }
 
@@ -32,6 +33,7 @@ export function Sidebar({
   onSelectView,
   isDesktop,
   hasApiKey,
+  streakCount = 0,
   onOpenSettings,
 }: SidebarProps) {
   const sortedThreads = [...threads].sort((a, b) => b.updatedAt - a.updatedAt);
@@ -177,6 +179,14 @@ export function Sidebar({
 
       {/* Subtle Local Storage Caption & Desktop Settings */}
       <div className="shrink-0 border-t border-[#2E2A26] px-4 py-3 space-y-2">
+        {streakCount > 0 && (
+          <div className="flex items-center gap-2 rounded-lg bg-[#E59A2E]/10 px-3 py-1.5 text-xs font-medium text-[#F2AE44]">
+            <Flame className="h-3.5 w-3.5 shrink-0" />
+            <span>
+              {streakCount}-day action {streakCount === 1 ? "streak" : "streak"}
+            </span>
+          </div>
+        )}
         {isDesktop && onOpenSettings && (
           <button
             type="button"

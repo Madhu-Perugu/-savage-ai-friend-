@@ -1,11 +1,65 @@
-import type { ChatThread, PersonalityMode, SavedRoast } from "../types/chat";
+import type { ChatThread, PersonalityMode, RoastIntensity, SavedRoast } from "../types/chat";
 
 const STORAGE_KEYS = {
   THREADS: "savage_ai_friend_threads_v1",
   ACTIVE_THREAD_ID: "savage_ai_friend_active_thread_v1",
   ACTIVE_MODE: "savage_ai_friend_mode_v1",
   SAVED_ROASTS: "savage_ai_friend_saved_roasts_v1",
+  ROAST_INTENSITY: "savage_ai_friend_intensity_v1",
+  STREAK: "savage_ai_friend_streak_v1",
 } as const;
+
+export interface AccountabilityStreak {
+  count: number;
+  lastDate: string | null;
+}
+
+export function loadRoastIntensity(): RoastIntensity {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.ROAST_INTENSITY);
+    return raw === "mild" || raw === "extra_crispy" ? raw : "standard";
+  } catch {
+    return "standard";
+  }
+}
+
+export function saveRoastIntensity(intensity: RoastIntensity): void {
+  try {
+    localStorage.setItem(STORAGE_KEYS.ROAST_INTENSITY, intensity);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadStreak(): AccountabilityStreak {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.STREAK);
+    if (!raw) return { count: 0, lastDate: null };
+    const parsed = JSON.parse(raw) as Partial<AccountabilityStreak>;
+    return {
+      count: typeof parsed.count === "number" && parsed.count >= 0 ? parsed.count : 0,
+      lastDate: typeof parsed.lastDate === "string" ? parsed.lastDate : null,
+    };
+  } catch {
+    return { count: 0, lastDate: null };
+  }
+}
+
+export function recordStreakCheckIn(current: AccountabilityStreak): AccountabilityStreak {
+  const today = new Date().toISOString().slice(0, 10);
+  if (current.lastDate === today) {
+    return current;
+  }
+  const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  const nextCount = current.lastDate === yesterday ? current.count + 1 : 1;
+  const next = { count: nextCount, lastDate: today };
+  try {
+    localStorage.setItem(STORAGE_KEYS.STREAK, JSON.stringify(next));
+  } catch {
+    // Ignore storage errors
+  }
+  return next;
+}
 
 export function createId(prefix = "id"): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {

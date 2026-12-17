@@ -1,7 +1,8 @@
-import { Bookmark, Check, Copy, Search, Share2, Trash2 } from "lucide-react";
+import { Bookmark, Check, Copy, Image as ImageIcon, Search, Share2, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { PERSONA_ORDER, PERSONAS } from "../data/personas";
 import type { PersonalityMode, SavedRoast } from "../types/chat";
+import { shareOrDownloadRoastCard } from "../utils/roastCard";
 import { formatRelativeDate } from "../utils/storage";
 import { MessageContent } from "./MessageContent";
 import { PersonaAvatar } from "./PersonaAvatar";
@@ -223,6 +224,22 @@ export function SavedRoastsView({
                           >
                             <Share2 className="h-3.5 w-3.5" />
                             <span>Share</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void shareOrDownloadRoastCard({
+                                mode: roast.mode,
+                                roastContent: roast.roastContent,
+                                excusePrompt: roast.excusePrompt,
+                              }).catch(() => {});
+                            }}
+                            aria-label="Share roast card image"
+                            className="inline-flex min-h-[32px] items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium text-[#A39B91] transition-colors hover:bg-[#24211E] hover:text-[#F4F1EC] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E59A2E]"
+                          >
+                            <ImageIcon className="h-3.5 w-3.5" />
+                            <span>Card</span>
                           </button>
 
                           <button

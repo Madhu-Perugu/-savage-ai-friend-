@@ -1,5 +1,7 @@
 export type PersonalityMode = "savage" | "friendly" | "ruthless_mentor";
 
+export type RoastIntensity = "mild" | "standard" | "extra_crispy";
+
 export type AppView = "chat" | "saved";
 
 export type LiveVoiceStatus =

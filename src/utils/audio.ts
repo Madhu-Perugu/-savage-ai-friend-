@@ -3,6 +3,90 @@ export const OUTPUT_SAMPLE_RATE = 24000;
 
 export { getWebSocketUrl } from "./api";
 
+export interface AudioCaptureHandle {
+  node: AudioNode;
+  disconnect: () => void;
+}
+
+const WORKLET_CODE = `
+class PcmCaptureProcessor extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this._buffer = new Float32Array(2048);
+    this._offset = 0;
+  }
+  process(inputs) {
+    const input = inputs[0]?.[0];
+    if (!input) return true;
+    for (let i = 0; i < input.length; i++) {
+      this._buffer[this._offset++] = input[i];
+      if (this._offset >= this._buffer.length) {
+        this.port.postMessage(this._buffer.slice());
+        this._offset = 0;
+      }
+    }
+    return true;
+  }
+}
+registerProcessor("pcm-capture-processor", PcmCaptureProcessor);
+`;
+
+/**
+ * Creates a low-overhead AudioWorkletNode for off-main-thread PCM capture,
+ * falling back to ScriptProcessorNode only if AudioWorklet is unsupported.
+ */
+export async function createPcmCaptureNode(
+  audioCtx: AudioContext,
+  onSamples: (samples: Float32Array) => void
+): Promise<AudioCaptureHandle> {
+  if (typeof AudioWorkletNode !== "undefined" && audioCtx.audioWorklet) {
+    try {
+      const blob = new Blob([WORKLET_CODE], { type: "application/javascript" });
+      const url = URL.createObjectURL(blob);
+      try {
+        await audioCtx.audioWorklet.addModule(url);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+      const workletNode = new AudioWorkletNode(audioCtx, "pcm-capture-processor");
+      workletNode.port.onmessage = (event: MessageEvent<Float32Array>) => {
+        if (event.data instanceof Float32Array) {
+          onSamples(event.data);
+        }
+      };
+      return {
+        node: workletNode,
+        disconnect: () => {
+          workletNode.port.onmessage = null;
+          try {
+            workletNode.disconnect();
+          } catch {
+            // Ignore disconnect errors
+          }
+        },
+      };
+    } catch {
+      // Fall back to ScriptProcessorNode below
+    }
+  }
+
+  const processor = audioCtx.createScriptProcessor(2048, 1, 1);
+  processor.onaudioprocess = (event) => {
+    onSamples(event.inputBuffer.getChannelData(0));
+  };
+  return {
+    node: processor,
+    disconnect: () => {
+      processor.onaudioprocess = null;
+      try {
+        processor.disconnect();
+      } catch {
+        // Ignore disconnect errors
+      }
+    },
+  };
+}
+
 /**
  * Resamples mono Float32 PCM audio from sourceSampleRate to targetSampleRate
  * using linear interpolation when browser hardware ignores the requested 16kHz rate.

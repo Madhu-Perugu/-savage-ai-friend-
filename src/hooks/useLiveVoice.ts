@@ -2,8 +2,10 @@ import { Capacitor } from "@capacitor/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { LiveVoiceStatus, PersonalityMode } from "../types/chat";
 import {
+  type AudioCaptureHandle,
   base64Pcm24kToAudioBuffer,
   computeRms,
+  createPcmCaptureNode,
   float32ToInt16Base64,
   getFriendlyMicError,
   getWebSocketUrl,
@@ -13,7 +15,6 @@ import {
   sampleAnalyserBars,
 } from "../utils/audio";
 import { hasHostedBackend } from "../utils/api";
-import { connectDirectLiveVoice } from "../utils/geminiDirect";
 
 const LIVE_BAR_COUNT = 24;
 const SPEECH_RMS_THRESHOLD = 0.022;
@@ -62,7 +63,7 @@ export function useLiveVoice({ onCommitTurn }: UseLiveVoiceOptions) {
   const streamRef = useRef<MediaStream | null>(null);
   const inputCtxRef = useRef<AudioContext | null>(null);
   const outputCtxRef = useRef<AudioContext | null>(null);
-  const processorRef = useRef<ScriptProcessorNode | null>(null);
+  const captureRef = useRef<AudioCaptureHandle | null>(null);
   const inputAnalyserRef = useRef<AnalyserNode | null>(null);
   const outputAnalyserRef = useRef<AnalyserNode | null>(null);
   const rafRef = useRef<number | null>(null);
@@ -146,14 +147,9 @@ export function useLiveVoice({ onCommitTurn }: UseLiveVoiceOptions) {
 
       stopAllPlaybackNow();
 
-      if (processorRef.current) {
-        processorRef.current.onaudioprocess = null;
-        try {
-          processorRef.current.disconnect();
-        } catch {
-          // Ignore
-        }
-        processorRef.current = null;
+      if (captureRef.current) {
+        captureRef.current.disconnect();
+        captureRef.current = null;
       }
 
       if (inputAnalyserRef.current) {
@@ -305,16 +301,43 @@ export function useLiveVoice({ onCommitTurn }: UseLiveVoiceOptions) {
         inputAnalyser.smoothingTimeConstant = 0.65;
         inputAnalyserRef.current = inputAnalyser;
 
-        const processor = inputCtx.createScriptProcessor(2048, 1, 1);
-        processorRef.current = processor;
+        const capture = await createPcmCaptureNode(inputCtx, (channel) => {
+          if (
+            !isSessionReadyRef.current ||
+            isMutedRef.current ||
+            !sendAudioRef.current
+          ) {
+            return;
+          }
 
-        // Silent gain keeps ScriptProcessor running without mic loopback
+          const rms = computeRms(channel);
+          if (rms > SPEECH_RMS_THRESHOLD) {
+            if (suppressOutputUntilTurnResetRef.current) {
+              suppressOutputUntilTurnResetRef.current = false;
+            }
+            if (statusRef.current === "listening") {
+              userSpokeRecentlyRef.current = true;
+              lastSpeechAtRef.current = performance.now();
+            }
+          }
+
+          const resampled = resampleFloat32(
+            channel,
+            inputCtx.sampleRate,
+            INPUT_SAMPLE_RATE
+          );
+          const base64 = float32ToInt16Base64(resampled);
+          sendAudioRef.current(base64);
+        });
+        captureRef.current = capture;
+
+        // Silent gain keeps capture active without mic loopback
         const zeroGain = inputCtx.createGain();
         zeroGain.gain.value = 0;
 
         micSource.connect(inputAnalyser);
-        inputAnalyser.connect(processor);
-        processor.connect(zeroGain);
+        inputAnalyser.connect(capture.node);
+        capture.node.connect(zeroGain);
         zeroGain.connect(inputCtx.destination);
 
         const animateWaveform = () => {
@@ -478,6 +501,7 @@ export function useLiveVoice({ onCommitTurn }: UseLiveVoiceOptions) {
         };
 
         if (Capacitor.isNativePlatform() && !hasHostedBackend()) {
+          const { connectDirectLiveVoice } = await import("../utils/geminiDirect");
           const session = await connectDirectLiveVoice({
             mode,
             recentHistory,
@@ -538,37 +562,6 @@ export function useLiveVoice({ onCommitTurn }: UseLiveVoiceOptions) {
             }
           };
         }
-
-        processor.onaudioprocess = (event) => {
-          if (
-            !isSessionReadyRef.current ||
-            isMutedRef.current ||
-            !sendAudioRef.current
-          ) {
-            return;
-          }
-
-          const channel = event.inputBuffer.getChannelData(0);
-          const rms = computeRms(channel);
-
-          if (rms > SPEECH_RMS_THRESHOLD) {
-            if (suppressOutputUntilTurnResetRef.current) {
-              suppressOutputUntilTurnResetRef.current = false;
-            }
-            if (statusRef.current === "listening") {
-              userSpokeRecentlyRef.current = true;
-              lastSpeechAtRef.current = performance.now();
-            }
-          }
-
-          const resampled = resampleFloat32(
-            channel,
-            inputCtx.sampleRate,
-            INPUT_SAMPLE_RATE
-          );
-          const base64 = float32ToInt16Base64(resampled);
-          sendAudioRef.current(base64);
-        };
       } catch (err) {
         setError(getFriendlyMicError(err));
         teardown("error", false);

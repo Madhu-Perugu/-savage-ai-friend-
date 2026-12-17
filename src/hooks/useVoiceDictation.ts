@@ -2,6 +2,8 @@ import { Capacitor } from "@capacitor/core";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DictationStatus } from "../types/chat";
 import {
+  type AudioCaptureHandle,
+  createPcmCaptureNode,
   float32ToInt16Base64,
   getFriendlyMicError,
   getWebSocketUrl,
@@ -10,7 +12,6 @@ import {
   sampleAnalyserBars,
 } from "../utils/audio";
 import { hasHostedBackend } from "../utils/api";
-import { connectDirectTranscribe } from "../utils/geminiDirect";
 
 const DICTATION_BAR_COUNT = 12;
 
@@ -39,7 +40,7 @@ export function useVoiceDictation({
   const sendAudioRef = useRef<((base64: string) => void) | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
-  const processorRef = useRef<ScriptProcessorNode | null>(null);
+  const captureRef = useRef<AudioCaptureHandle | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const rafRef = useRef<number | null>(null);
 
@@ -55,14 +56,9 @@ export function useVoiceDictation({
       rafRef.current = null;
     }
 
-    if (processorRef.current) {
-      processorRef.current.onaudioprocess = null;
-      try {
-        processorRef.current.disconnect();
-      } catch {
-        // Ignore disconnect error
-      }
-      processorRef.current = null;
+    if (captureRef.current) {
+      captureRef.current.disconnect();
+      captureRef.current = null;
     }
 
     if (analyserRef.current) {
@@ -183,16 +179,27 @@ export function useVoiceDictation({
       analyser.smoothingTimeConstant = 0.65;
       analyserRef.current = analyser;
 
-      const processor = audioCtx.createScriptProcessor(2048, 1, 1);
-      processorRef.current = processor;
+      const capture = await createPcmCaptureNode(audioCtx, (channel) => {
+        if (!isReadyRef.current || !sendAudioRef.current) {
+          return;
+        }
+        const resampled = resampleFloat32(
+          channel,
+          audioCtx.sampleRate,
+          INPUT_SAMPLE_RATE
+        );
+        const base64 = float32ToInt16Base64(resampled);
+        sendAudioRef.current(base64);
+      });
+      captureRef.current = capture;
 
       // Silent gain prevents local mic loopback while keeping processor active
       const zeroGain = audioCtx.createGain();
       zeroGain.gain.value = 0;
 
       source.connect(analyser);
-      analyser.connect(processor);
-      processor.connect(zeroGain);
+      analyser.connect(capture.node);
+      capture.node.connect(zeroGain);
       zeroGain.connect(audioCtx.destination);
 
       const updateWaveform = () => {
@@ -237,6 +244,7 @@ export function useVoiceDictation({
       };
 
       if (Capacitor.isNativePlatform() && !hasHostedBackend()) {
+        const { connectDirectTranscribe } = await import("../utils/geminiDirect");
         const session = await connectDirectTranscribe({
           onReady: () => handleMsg({ type: "ready" }),
           onInterim: (text) => handleMsg({ type: "interim", text }),
@@ -278,20 +286,6 @@ export function useVoiceDictation({
           }
         };
       }
-
-      processor.onaudioprocess = (event) => {
-        if (!isReadyRef.current || !sendAudioRef.current) {
-          return;
-        }
-        const channel = event.inputBuffer.getChannelData(0);
-        const resampled = resampleFloat32(
-          channel,
-          audioCtx.sampleRate,
-          INPUT_SAMPLE_RATE
-        );
-        const base64 = float32ToInt16Base64(resampled);
-        sendAudioRef.current(base64);
-      };
     } catch (err) {
       setError(getFriendlyMicError(err));
       teardown("error");

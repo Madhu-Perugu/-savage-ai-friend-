@@ -134,20 +134,36 @@ jobs:
       - name: Build web assets & sync Android
         run: npm run android:sync
 
-      - name: Build Android APK
+      - name: Build Android APK / AAB
         shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           TAG_VERSION="${GITHUB_REF_NAME#v}"
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
-          cp app/build/outputs/apk/debug/app-debug.apk "../Savage-AI-Friend-${TAG_VERSION}.apk"
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > release-keystore.jks
+            export ANDROID_KEYSTORE_PATH="$(pwd)/release-keystore.jks"
+            ./gradlew assembleRelease bundleRelease
+            cp app/build/outputs/apk/release/app-release.apk "../Savage-AI-Friend-${TAG_VERSION}.apk"
+            cp app/build/outputs/bundle/release/app-release.aab "../Savage-AI-Friend-${TAG_VERSION}.aab"
+            rm -f release-keystore.jks
+          else
+            ./gradlew assembleDebug
+            cp app/build/outputs/apk/debug/app-debug.apk "../Savage-AI-Friend-${TAG_VERSION}.apk"
+          fi
 
-      - name: Upload Android APK artifact
+      - name: Upload Android artifacts
         uses: actions/upload-artifact@v4
         with:
           name: release-android
-          path: Savage-AI-Friend-*.apk
+          path: |
+            Savage-AI-Friend-*.apk
+            Savage-AI-Friend-*.aab
           if-no-files-found: error
 
   publish:
@@ -164,7 +180,7 @@ jobs:
         shell: bash
         run: |
           cd dist-artifacts
-          sha256sum *.exe *.dmg *.zip *.AppImage *.apk 2>/dev/null > SHA256SUMS.txt || true
+          sha256sum *.exe *.dmg *.zip *.AppImage *.apk *.aab 2>/dev/null > SHA256SUMS.txt || true
           cat SHA256SUMS.txt
 
       - name: Determine prerelease flag

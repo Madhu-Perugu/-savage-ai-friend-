@@ -4,7 +4,7 @@ import {
   Modality,
   ThinkingLevel,
 } from "@google/genai";
-import type { PersonalityMode } from "../types/chat";
+import type { PersonalityMode, RoastIntensity } from "../types/chat";
 
 export const ANDROID_KEY_STORAGE_KEY = "savage_ai_friend_gemini_key_v1";
 
@@ -143,8 +143,16 @@ Live Voice Conversation Rules:
   return `${PERSONA_INSTRUCTIONS[mode]}\n\n${spokenGuidance}${contextBlock}`;
 }
 
+const INTENSITY_GUIDANCE: Record<RoastIntensity, string> = {
+  mild: "\n\nIntensity: MILD — keep the teasing gentle, light, and playful.",
+  standard: "",
+  extra_crispy:
+    "\n\nIntensity: EXTRA CRISPY — turn the comedic sarcasm and deadpan exaggeration up to 11 (still strictly attacking only the excuse, never the user's worth).",
+};
+
 export async function streamDirectChat(params: {
   mode: PersonalityMode;
+  intensity?: RoastIntensity;
   messages: Array<{ role: "user" | "assistant"; content: string }>;
   signal: AbortSignal;
   onDelta: (delta: string) => void;
@@ -158,11 +166,12 @@ export async function streamDirectChat(params: {
       parts: [{ text: msg.content.trim().slice(0, MAX_MESSAGE_CHARS) }],
     }));
 
+    const level = params.intensity ?? "standard";
     const stream = await ai.models.generateContentStream({
       model: TEXT_MODEL_NAME,
       contents,
       config: {
-        systemInstruction: PERSONA_INSTRUCTIONS[params.mode],
+        systemInstruction: `${PERSONA_INSTRUCTIONS[params.mode]}${INTENSITY_GUIDANCE[level]}`,
         thinkingConfig: {
           thinkingLevel: ThinkingLevel.MINIMAL,
         },

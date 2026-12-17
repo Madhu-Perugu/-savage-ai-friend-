@@ -3,13 +3,17 @@ import {
   ArrowDown,
   Bookmark,
   Check,
+  CheckCheck,
   Copy,
+  Flame,
+  Image as ImageIcon,
   RotateCcw,
   Share2,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { PERSONAS } from "../data/personas";
-import type { ChatMessage, PersonalityMode } from "../types/chat";
+import type { ChatMessage, PersonalityMode, RoastIntensity } from "../types/chat";
+import { shareOrDownloadRoastCard } from "../utils/roastCard";
 import { formatTime } from "../utils/storage";
 import { MessageContent } from "./MessageContent";
 import { ModeSelector } from "./ModeSelector";
@@ -18,26 +22,33 @@ import { PersonaAvatar } from "./PersonaAvatar";
 interface ChatStageProps {
   messages: ChatMessage[];
   activeMode: PersonalityMode;
+  roastIntensity?: RoastIntensity;
   isStreaming: boolean;
   savedMessageIds: Set<string>;
   onSelectMode: (mode: PersonalityMode) => void;
   onSelectStarter: (prompt: string) => void;
   onToggleBookmark: (message: ChatMessage) => void;
   onRetryMessage: (messageId: string) => void;
+  onMarkDone?: () => void;
+  onMarkFlaked?: () => void;
 }
 
 export function ChatStage({
   messages,
   activeMode,
+  roastIntensity = "standard",
   isStreaming,
   savedMessageIds,
   onSelectMode,
   onSelectStarter,
   onToggleBookmark,
   onRetryMessage,
+  onMarkDone,
+  onMarkFlaked,
 }: ChatStageProps) {
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [checkedInId, setCheckedInId] = useState<string | null>(null);
   const [isNearBottom, setIsNearBottom] = useState(true);
 
   const persona = PERSONAS[activeMode];
@@ -315,6 +326,61 @@ export function ChatStage({
                         <Share2 className="h-3.5 w-3.5" />
                         <span>Share</span>
                       </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const idx = messages.findIndex((m) => m.id === message.id);
+                          let excusePrompt = "";
+                          for (let i = idx - 1; i >= 0; i--) {
+                            if (messages[i].role === "user") {
+                              excusePrompt = messages[i].content;
+                              break;
+                            }
+                          }
+                          void shareOrDownloadRoastCard({
+                            mode: message.mode,
+                            roastContent: message.content,
+                            excusePrompt,
+                            intensity: roastIntensity,
+                          }).catch(() => {});
+                        }}
+                        className="inline-flex min-h-[32px] items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium text-[#A39B91] transition-colors duration-150 hover:bg-[#1D1A18] hover:text-[#F4F1EC] whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E59A2E]"
+                      >
+                        <ImageIcon className="h-3.5 w-3.5" />
+                        <span>Card</span>
+                      </button>
+
+                      {onMarkDone && message.id === messages[messages.length - 1]?.id && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCheckedInId(message.id);
+                              onMarkDone();
+                            }}
+                            className={`inline-flex min-h-[32px] items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E59A2E] ${
+                              checkedInId === message.id
+                                ? "bg-emerald-500/15 text-emerald-300"
+                                : "text-[#A39B91] hover:bg-[#1D1A18] hover:text-emerald-300"
+                            }`}
+                          >
+                            <CheckCheck className="h-3.5 w-3.5" />
+                            <span>{checkedInId === message.id ? "Done!" : "Did it"}</span>
+                          </button>
+                          {onMarkFlaked && checkedInId !== message.id && (
+                            <button
+                              type="button"
+                              disabled={isStreaming}
+                              onClick={onMarkFlaked}
+                              className="inline-flex min-h-[32px] items-center gap-1 rounded-md px-2.5 py-1 text-xs font-medium text-[#A39B91] transition-colors hover:bg-[#1D1A18] hover:text-[#E59A2E] disabled:opacity-40 whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E59A2E]"
+                            >
+                              <Flame className="h-3.5 w-3.5" />
+                              <span>Flaked</span>
+                            </button>
+                          )}
+                        </>
+                      )}
                     </div>
                   )}
                 </div>
