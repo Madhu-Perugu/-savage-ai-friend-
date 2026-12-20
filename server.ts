@@ -14,6 +14,7 @@ import {
 
 type PersonalityMode = "savage" | "friendly" | "ruthless_mentor";
 type RoastIntensity = "mild" | "standard" | "extra_crispy";
+type RoastFocus = "general" | "gym" | "study" | "work" | "scrolling";
 
 const INTENSITY_GUIDANCE: Record<RoastIntensity, string> = {
   mild: "\n\nIntensity: MILD — keep the teasing gentle, light, and playful.",
@@ -22,10 +23,26 @@ const INTENSITY_GUIDANCE: Record<RoastIntensity, string> = {
     "\n\nIntensity: EXTRA CRISPY — turn the comedic sarcasm and deadpan exaggeration up to 11 (still strictly attacking only the excuse, never the user's worth).",
 };
 
-function getSystemInstruction(mode: PersonalityMode, intensity?: unknown): string {
+const FOCUS_GUIDANCE: Record<RoastFocus, string> = {
+  general: "",
+  gym: "\nFocus Topic: GYM & DIET — tailor analogies and reality checks to workouts, fitness, nutrition, and 'starting Monday' excuses.",
+  study: "\nFocus Topic: STUDY & EXAMS — tailor analogies to cramming, textbooks, assignments, and academic procrastination.",
+  work: "\nFocus Topic: WORK & CODING — tailor analogies to deadlines, side projects, endless refactoring, and career momentum.",
+  scrolling: "\nFocus Topic: DOOMSCROLLING — tailor analogies to phone addiction, 'just five more minutes', reels/shorts, and late-night scrolling.",
+};
+
+function getSystemInstruction(
+  mode: PersonalityMode,
+  intensity?: unknown,
+  focus?: unknown
+): string {
   const level: RoastIntensity =
     intensity === "mild" || intensity === "extra_crispy" ? intensity : "standard";
-  return `${PERSONA_INSTRUCTIONS[mode]}${INTENSITY_GUIDANCE[level]}`;
+  const topic: RoastFocus =
+    focus === "gym" || focus === "study" || focus === "work" || focus === "scrolling"
+      ? focus
+      : "general";
+  return `${PERSONA_INSTRUCTIONS[mode]}${INTENSITY_GUIDANCE[level]}${FOCUS_GUIDANCE[topic]}`;
 }
 
 interface IncomingMessage {
@@ -273,6 +290,7 @@ async function streamOmniRouteChat(params: {
   config: NonNullable<ReturnType<typeof getOmniRouteConfig>>;
   mode: PersonalityMode;
   intensity?: unknown;
+  focus?: unknown;
   messages: IncomingMessage[];
   writeEvent: (payload: Record<string, unknown>) => void;
   isDisconnected: () => boolean;
@@ -291,7 +309,10 @@ async function streamOmniRouteChat(params: {
       model: params.config.model,
       stream: true,
       messages: [
-        { role: "system", content: getSystemInstruction(params.mode, params.intensity) },
+        {
+          role: "system",
+          content: getSystemInstruction(params.mode, params.intensity, params.focus),
+        },
         ...params.messages.map((m) => ({
           role: m.role,
           content: m.content,
@@ -401,7 +422,7 @@ export async function startAppServer(
 
   // Fast streaming text chat endpoint
   app.post("/api/chat", async (req, res) => {
-    const { mode, intensity, messages } = req.body ?? {};
+    const { mode, intensity, focus, messages } = req.body ?? {};
 
     if (!isValidMode(mode)) {
       res.status(400).json({ error: "Invalid personality mode." });
@@ -452,6 +473,7 @@ export async function startAppServer(
           config: omniRoute,
           mode,
           intensity,
+          focus,
           messages: sanitized,
           writeEvent,
           isDisconnected: () => clientDisconnected,
@@ -466,7 +488,7 @@ export async function startAppServer(
           model: TEXT_MODEL_NAME,
           contents,
           config: {
-            systemInstruction: getSystemInstruction(mode, intensity),
+            systemInstruction: getSystemInstruction(mode, intensity, focus),
             thinkingConfig: {
               thinkingLevel: ThinkingLevel.MINIMAL,
             },

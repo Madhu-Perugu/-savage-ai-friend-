@@ -10,9 +10,17 @@ import {
 } from "lucide-react";
 import React, { useEffect, useRef } from "react";
 import { PERSONAS } from "../data/personas";
-import type { DictationStatus, PersonalityMode } from "../types/chat";
+import type { DictationStatus, PersonalityMode, RoastFocus } from "../types/chat";
 import { AudioWaveform } from "./AudioWaveform";
 import { ModeSelector } from "./ModeSelector";
+
+const ROAST_FOCUS_OPTIONS: Array<{ id: RoastFocus; label: string }> = [
+  { id: "general", label: "General" },
+  { id: "gym", label: "Gym & Diet" },
+  { id: "study", label: "Study" },
+  { id: "work", label: "Work & Code" },
+  { id: "scrolling", label: "Doomscrolling" },
+];
 
 interface ChatComposerProps {
   value: string;
@@ -22,6 +30,8 @@ interface ChatComposerProps {
   isStreaming: boolean;
   activeMode: PersonalityMode;
   onSelectMode: (mode: PersonalityMode) => void;
+  activeFocus: RoastFocus;
+  onSelectFocus: (focus: RoastFocus) => void;
   showModeBar: boolean;
   dictationStatus: DictationStatus;
   dictationError: string | null;
@@ -40,6 +50,8 @@ export function ChatComposer({
   isStreaming,
   activeMode,
   onSelectMode,
+  activeFocus,
+  onSelectFocus,
   showModeBar,
   dictationStatus,
   dictationError,
@@ -89,6 +101,27 @@ export function ChatComposer({
             </span>
           </div>
         )}
+
+        <div className="mb-2 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          <span className="shrink-0 text-[11px] font-medium text-[#7B736A]">
+            Focus:
+          </span>
+          {ROAST_FOCUS_OPTIONS.map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              disabled={isStreaming}
+              onClick={() => onSelectFocus(opt.id)}
+              className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors whitespace-nowrap ${
+                activeFocus === opt.id
+                  ? "border-[#E59A2E]/60 bg-[#E59A2E]/15 text-[#F2AE44]"
+                  : "border-[#2E2A26] bg-[#181614] text-[#A39B91] hover:border-[#3D3833] hover:text-[#F4F1EC]"
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
 
         {/* Clear Microphone Permission / Dictation Error Banner */}
         {dictationError && (

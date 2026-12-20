@@ -4,7 +4,7 @@ import {
   Modality,
   ThinkingLevel,
 } from "@google/genai";
-import type { PersonalityMode, RoastIntensity } from "../types/chat";
+import type { PersonalityMode, RoastFocus, RoastIntensity } from "../types/chat";
 
 export const ANDROID_KEY_STORAGE_KEY = "savage_ai_friend_gemini_key_v1";
 
@@ -150,9 +150,18 @@ const INTENSITY_GUIDANCE: Record<RoastIntensity, string> = {
     "\n\nIntensity: EXTRA CRISPY — turn the comedic sarcasm and deadpan exaggeration up to 11 (still strictly attacking only the excuse, never the user's worth).",
 };
 
+const FOCUS_GUIDANCE: Record<RoastFocus, string> = {
+  general: "",
+  gym: "\nFocus Topic: GYM & DIET — tailor analogies and reality checks to workouts, fitness, nutrition, and 'starting Monday' excuses.",
+  study: "\nFocus Topic: STUDY & EXAMS — tailor analogies to cramming, textbooks, assignments, and academic procrastination.",
+  work: "\nFocus Topic: WORK & CODING — tailor analogies to deadlines, side projects, endless refactoring, and career momentum.",
+  scrolling: "\nFocus Topic: DOOMSCROLLING — tailor analogies to phone addiction, 'just five more minutes', reels/shorts, and late-night scrolling.",
+};
+
 export async function streamDirectChat(params: {
   mode: PersonalityMode;
   intensity?: RoastIntensity;
+  focus?: RoastFocus;
   messages: Array<{ role: "user" | "assistant"; content: string }>;
   signal: AbortSignal;
   onDelta: (delta: string) => void;
@@ -167,11 +176,12 @@ export async function streamDirectChat(params: {
     }));
 
     const level = params.intensity ?? "standard";
+    const topic = params.focus ?? "general";
     const stream = await ai.models.generateContentStream({
       model: TEXT_MODEL_NAME,
       contents,
       config: {
-        systemInstruction: `${PERSONA_INSTRUCTIONS[params.mode]}${INTENSITY_GUIDANCE[level]}`,
+        systemInstruction: `${PERSONA_INSTRUCTIONS[params.mode]}${INTENSITY_GUIDANCE[level]}${FOCUS_GUIDANCE[topic]}`,
         thinkingConfig: {
           thinkingLevel: ThinkingLevel.MINIMAL,
         },

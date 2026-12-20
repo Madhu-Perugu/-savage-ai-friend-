@@ -1,4 +1,4 @@
-import type { ChatThread, PersonalityMode, RoastIntensity, SavedRoast } from "../types/chat";
+import type { ChatThread, PersonalityMode, RoastFocus, RoastIntensity, SavedRoast } from "../types/chat";
 
 const STORAGE_KEYS = {
   THREADS: "savage_ai_friend_threads_v1",
@@ -6,8 +6,28 @@ const STORAGE_KEYS = {
   ACTIVE_MODE: "savage_ai_friend_mode_v1",
   SAVED_ROASTS: "savage_ai_friend_saved_roasts_v1",
   ROAST_INTENSITY: "savage_ai_friend_intensity_v1",
+  ROAST_FOCUS: "savage_ai_friend_focus_v1",
   STREAK: "savage_ai_friend_streak_v1",
 } as const;
+
+export function loadRoastFocus(): RoastFocus {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEYS.ROAST_FOCUS);
+    return raw === "gym" || raw === "study" || raw === "work" || raw === "scrolling"
+      ? raw
+      : "general";
+  } catch {
+    return "general";
+  }
+}
+
+export function saveRoastFocus(focus: RoastFocus): void {
+  try {
+    localStorage.setItem(STORAGE_KEYS.ROAST_FOCUS, focus);
+  } catch {
+    // Ignore storage errors
+  }
+}
 
 export interface AccountabilityStreak {
   count: number;

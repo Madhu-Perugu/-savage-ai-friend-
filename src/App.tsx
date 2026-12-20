@@ -13,6 +13,7 @@ import type {
   ChatMessage,
   ChatThread,
   PersonalityMode,
+  RoastFocus,
   RoastIntensity,
   SavedRoast,
 } from "./types/chat";
@@ -26,6 +27,7 @@ import {
   isValidMode,
   loadActiveMode,
   loadActiveThreadId,
+  loadRoastFocus,
   loadRoastIntensity,
   loadSavedRoasts,
   loadStreak,
@@ -35,6 +37,7 @@ import {
   sanitizeThreads,
   saveActiveMode,
   saveActiveThreadId,
+  saveRoastFocus,
   saveRoastIntensity,
   saveSavedRoasts,
   saveThreads,
@@ -75,6 +78,9 @@ export default function App() {
   );
   const [roastIntensity, setRoastIntensity] = useState<RoastIntensity>(() =>
     loadRoastIntensity()
+  );
+  const [roastFocus, setRoastFocus] = useState<RoastFocus>(() =>
+    loadRoastFocus()
   );
   const [streak, setStreak] = useState<AccountabilityStreak>(() =>
     loadStreak()
@@ -226,6 +232,10 @@ export default function App() {
   useEffect(() => {
     saveRoastIntensity(roastIntensity);
   }, [roastIntensity]);
+
+  useEffect(() => {
+    saveRoastFocus(roastFocus);
+  }, [roastFocus]);
 
   useEffect(() => {
     setConfirmingClear(false);
@@ -397,6 +407,7 @@ export default function App() {
           await streamDirectChat({
             mode,
             intensity: roastIntensity,
+            focus: roastFocus,
             messages: historyForApi.slice(-MAX_CLIENT_CONTEXT_MESSAGES),
             signal: controller.signal,
             onDelta: (delta) => {
@@ -430,6 +441,7 @@ export default function App() {
           body: JSON.stringify({
             mode,
             intensity: roastIntensity,
+            focus: roastFocus,
             messages: historyForApi.slice(-MAX_CLIENT_CONTEXT_MESSAGES),
           }),
           signal: controller.signal,
@@ -1051,6 +1063,8 @@ export default function App() {
               isStreaming={isStreaming}
               activeMode={activeMode}
               onSelectMode={handleSelectMode}
+              activeFocus={roastFocus}
+              onSelectFocus={setRoastFocus}
               showModeBar={activeMessageCount > 0 || liveVoice.isActive}
               dictationStatus={dictation.status}
               dictationError={dictation.error}
