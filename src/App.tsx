@@ -892,7 +892,7 @@ export default function App() {
               <div
                 role="group"
                 aria-label="Roast intensity"
-                className="hidden sm:inline-flex items-center rounded-lg border border-[#2E2A26] bg-[#181614] p-0.5 text-[11px] font-medium"
+                className="inline-flex items-center rounded-lg border border-[#2E2A26] bg-[#181614] p-0.5 text-[11px] font-medium"
               >
                 {(
                   [
