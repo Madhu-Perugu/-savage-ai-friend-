@@ -26,6 +26,11 @@ import {
   saveBackendUrl,
 } from "./utils/api";
 import {
+  applyReminderSchedule,
+  loadReminderSettings,
+  type ReminderSettings,
+} from "./utils/reminders";
+import {
   type AccountabilityStreak,
   createEmptyThread,
   createId,
@@ -106,6 +111,9 @@ export default function App() {
   const [appVersion, setAppVersion] = useState("");
   const [apiKeyStatus, setApiKeyStatus] = useState<DesktopApiKeyStatus | null>(null);
   const [backendUrl, setBackendUrl] = useState<string>(() => getRuntimeBackendUrl());
+  const [reminderSettings, setReminderSettings] = useState<ReminderSettings>(() =>
+    loadReminderSettings()
+  );
   const [updateStatus, setUpdateStatus] = useState<DesktopUpdateStatus>({ state: "idle" });
   const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(null);
 
@@ -1138,6 +1146,11 @@ export default function App() {
             onClearBackendUrl={() => {
               clearBackendUrl();
               setBackendUrl(getRuntimeBackendUrl());
+            }}
+            reminderSettings={reminderSettings}
+            onUpdateReminder={async (next) => {
+              setReminderSettings(next);
+              return applyReminderSchedule(next);
             }}
           onClearConversations={async () => {
             if (window.desktopAPI) {

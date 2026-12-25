@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import type { DesktopApiKeyStatus, DesktopUpdateStatus } from "../types/electron";
+import type { ReminderSettings } from "../utils/reminders";
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -26,6 +27,10 @@ interface SettingsModalProps {
   onClearApiKey: () => Promise<void>;
   onSaveBackendUrl?: (url: string) => { ok: boolean; error?: string; url: string };
   onClearBackendUrl?: () => void;
+  reminderSettings?: ReminderSettings;
+  onUpdateReminder?: (
+    settings: ReminderSettings
+  ) => Promise<{ ok: boolean; message: string }>;
   onClearConversations: () => Promise<void>;
   onExportData?: () => void;
   onImportData?: (jsonText: string) => { ok: boolean; message: string };
@@ -47,6 +52,8 @@ export function SettingsModal({
   onClearApiKey,
   onSaveBackendUrl,
   onClearBackendUrl,
+  reminderSettings,
+  onUpdateReminder,
   onClearConversations,
   onExportData,
   onImportData,
@@ -63,6 +70,7 @@ export function SettingsModal({
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
   const [backendInput, setBackendInput] = useState(backendUrl);
   const [backendNotice, setBackendNotice] = useState<string | null>(null);
+  const [reminderNotice, setReminderNotice] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   if (!isOpen) return null;
@@ -257,6 +265,67 @@ export function SettingsModal({
                 {backendNotice && (
                   <p className="text-xs text-[#A39B91]">{backendNotice}</p>
                 )}
+              </section>
+            </>
+          )}
+
+          {reminderSettings && onUpdateReminder && (
+            <>
+              <hr className="border-[#2E2A26]" />
+              <section className="space-y-2.5">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-semibold text-[#F4F1EC]">
+                      Daily Roast Reminder
+                    </h3>
+                    <p className="text-xs text-[#A39B91]">
+                      Opt-in daily check-in nudge to protect your action streak.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={reminderSettings.enabled}
+                    onClick={async () => {
+                      const res = await onUpdateReminder({
+                        ...reminderSettings,
+                        enabled: !reminderSettings.enabled,
+                      });
+                      setReminderNotice(res.message);
+                    }}
+                    className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors ${
+                      reminderSettings.enabled ? "bg-[#E59A2E]" : "bg-[#2E2A26]"
+                    }`}
+                  >
+                    <span
+                      className={`inline-block h-4 w-4 transform rounded-full bg-[#121110] transition-transform ${
+                        reminderSettings.enabled ? "translate-x-6" : "translate-x-1"
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-3">
+                  <label className="text-xs text-[#A39B91]" htmlFor="reminder-time">
+                    Check-in time
+                  </label>
+                  <input
+                    id="reminder-time"
+                    type="time"
+                    value={reminderSettings.time}
+                    onChange={async (e) => {
+                      const res = await onUpdateReminder({
+                        ...reminderSettings,
+                        time: e.target.value,
+                      });
+                      setReminderNotice(res.message);
+                    }}
+                    className="rounded-lg border border-[#3D3833] bg-[#121110] px-2.5 py-1 text-xs text-[#F4F1EC] focus:border-[#E59A2E] focus:outline-none"
+                  />
+                  {reminderNotice && (
+                    <span className="text-xs text-[#A39B91]">{reminderNotice}</span>
+                  )}
+                </div>
               </section>
             </>
           )}

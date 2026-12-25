@@ -1,5 +1,5 @@
 import crypto from "crypto";
-import { app, BrowserWindow, ipcMain, session, shell } from "electron";
+import { app, BrowserWindow, ipcMain, Notification, session, shell } from "electron";
 import path from "path";
 import { startAppServer, type RunningServer } from "../server.ts";
 import { SecretStore } from "./secrets.ts";
@@ -8,6 +8,44 @@ import { setupAutoUpdater } from "./updater.ts";
 
 let mainWindow: BrowserWindow | null = null;
 let runningServer: RunningServer | null = null;
+let reminderTimer: ReturnType<typeof setTimeout> | null = null;
+
+function scheduleDesktopReminder(settings: { enabled: boolean; time: string }) {
+  if (reminderTimer) {
+    clearTimeout(reminderTimer);
+    reminderTimer = null;
+  }
+  if (!settings.enabled || !Notification.isSupported()) {
+    return;
+  }
+
+  const [hourStr, minStr] = settings.time.split(":");
+  const hour = Math.min(23, Math.max(0, Number(hourStr) || 20));
+  const minute = Math.min(59, Math.max(0, Number(minStr) || 0));
+
+  const now = new Date();
+  const next = new Date(now);
+  next.setHours(hour, minute, 0, 0);
+  if (next.getTime() <= now.getTime()) {
+    next.setDate(next.getDate() + 1);
+  }
+
+  const delayMs = next.getTime() - now.getTime();
+  reminderTimer = setTimeout(() => {
+    const notif = new Notification({
+      title: "Savage AI Friend",
+      body: "Quick check-in: did you actually start, or are we rehearsing another excuse?",
+    });
+    notif.on("click", () => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        if (mainWindow.isMinimized()) mainWindow.restore();
+        mainWindow.focus();
+      }
+    });
+    notif.show();
+    scheduleDesktopReminder(settings);
+  }, delayMs);
+}
 
 function isSafeExternalUrl(rawUrl: string): boolean {
   try {
@@ -123,6 +161,12 @@ async function bootstrap() {
   ipcMain.handle("desktop:check-for-updates", () => updater.checkForUpdates());
   ipcMain.handle("desktop:download-update", () => updater.downloadUpdate());
   ipcMain.handle("desktop:quit-and-install", () => updater.quitAndInstall());
+  ipcMain.handle(
+    "desktop:set-daily-reminder",
+    (_event, settings: { enabled: boolean; time: string }) => {
+      scheduleDesktopReminder(settings);
+    }
+  );
 
   const preloadPath = path.join(__dirname, "preload.cjs");
   await createDesktopWindow(serverUrl, preloadPath);

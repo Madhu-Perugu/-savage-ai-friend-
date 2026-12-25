@@ -13,6 +13,8 @@ contextBridge.exposeInMainWorld("desktopAPI", {
   checkForUpdates: () => ipcRenderer.invoke("desktop:check-for-updates"),
   downloadUpdate: () => ipcRenderer.invoke("desktop:download-update"),
   quitAndInstall: () => ipcRenderer.invoke("desktop:quit-and-install"),
+  setDailyReminder: (settings: { enabled: boolean; time: string }) =>
+    ipcRenderer.invoke("desktop:set-daily-reminder", settings),
   onUpdateStatus: (callback: (event: unknown) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, payload: unknown) => {
       callback(payload);

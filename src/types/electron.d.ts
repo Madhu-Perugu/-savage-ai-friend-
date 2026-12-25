@@ -43,6 +43,7 @@ export interface DesktopAPI {
   checkForUpdates: () => Promise<void>;
   downloadUpdate: () => Promise<void>;
   quitAndInstall: () => Promise<void>;
+  setDailyReminder?: (settings: { enabled: boolean; time: string }) => Promise<void>;
   onUpdateStatus: (callback: (event: DesktopUpdateStatus) => void) => () => void;
 }
 
