@@ -18,7 +18,13 @@ import type {
   SavedRoast,
 } from "./types/chat";
 import type { DesktopApiKeyStatus, DesktopUpdateStatus } from "./types/electron";
-import { getApiUrl, hasHostedBackend } from "./utils/api";
+import {
+  clearBackendUrl,
+  getApiUrl,
+  getRuntimeBackendUrl,
+  hasHostedBackend,
+  saveBackendUrl,
+} from "./utils/api";
 import {
   type AccountabilityStreak,
   createEmptyThread,
@@ -99,6 +105,7 @@ export default function App() {
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [appVersion, setAppVersion] = useState("");
   const [apiKeyStatus, setApiKeyStatus] = useState<DesktopApiKeyStatus | null>(null);
+  const [backendUrl, setBackendUrl] = useState<string>(() => getRuntimeBackendUrl());
   const [updateStatus, setUpdateStatus] = useState<DesktopUpdateStatus>({ state: "idle" });
   const [dismissedUpdateVersion, setDismissedUpdateVersion] = useState<string | null>(null);
 
@@ -1085,6 +1092,7 @@ export default function App() {
             isDesktop={isDesktop}
             appVersion={appVersion}
             apiKeyStatus={apiKeyStatus}
+            backendUrl={backendUrl}
             updateStatus={updateStatus}
             onClose={() => setIsSettingsOpen(false)}
             onSaveApiKey={async (key) => {
@@ -1119,6 +1127,17 @@ export default function App() {
                 encryptionAvailable: true,
                 maskedKey: null,
               });
+            }}
+            onSaveBackendUrl={(url) => {
+              const res = saveBackendUrl(url);
+              if (res.ok) {
+                setBackendUrl(res.url);
+              }
+              return res;
+            }}
+            onClearBackendUrl={() => {
+              clearBackendUrl();
+              setBackendUrl(getRuntimeBackendUrl());
             }}
           onClearConversations={async () => {
             if (window.desktopAPI) {

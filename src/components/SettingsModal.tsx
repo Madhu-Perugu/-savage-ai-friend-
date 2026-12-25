@@ -17,12 +17,15 @@ interface SettingsModalProps {
   isDesktop?: boolean;
   appVersion: string;
   apiKeyStatus: DesktopApiKeyStatus | null;
+  backendUrl?: string;
   updateStatus: DesktopUpdateStatus;
   onClose: () => void;
   onSaveApiKey: (
     apiKey: string
   ) => Promise<{ ok: boolean; error?: string; status: DesktopApiKeyStatus }>;
   onClearApiKey: () => Promise<void>;
+  onSaveBackendUrl?: (url: string) => { ok: boolean; error?: string; url: string };
+  onClearBackendUrl?: () => void;
   onClearConversations: () => Promise<void>;
   onExportData?: () => void;
   onImportData?: (jsonText: string) => { ok: boolean; message: string };
@@ -37,10 +40,13 @@ export function SettingsModal({
   isDesktop = true,
   appVersion,
   apiKeyStatus,
+  backendUrl = "",
   updateStatus,
   onClose,
   onSaveApiKey,
   onClearApiKey,
+  onSaveBackendUrl,
+  onClearBackendUrl,
   onClearConversations,
   onExportData,
   onImportData,
@@ -55,6 +61,8 @@ export function SettingsModal({
   const [savedNotice, setSavedNotice] = useState(false);
   const [confirmClearData, setConfirmClearData] = useState(false);
   const [backupNotice, setBackupNotice] = useState<string | null>(null);
+  const [backendInput, setBackendInput] = useState(backendUrl);
+  const [backendNotice, setBackendNotice] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   if (!isOpen) return null;
@@ -190,6 +198,68 @@ export function SettingsModal({
               )}
             </div>
           </section>
+
+          {onSaveBackendUrl && (
+            <>
+              <hr className="border-[#2E2A26]" />
+              <section className="space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-semibold text-[#F4F1EC]">
+                    Hosted Backend URL (Optional)
+                  </h3>
+                  {backendUrl && (
+                    <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
+                      Connected
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs leading-relaxed text-[#A39B91]">
+                  Point this app to your own hosted OmniRoute/Gemini server so no local API key is needed.
+                </p>
+                <div className="flex gap-2">
+                  <input
+                    type="url"
+                    value={backendInput}
+                    onChange={(e) => setBackendInput(e.target.value)}
+                    placeholder="https://your-server.onrender.com"
+                    className="flex-1 rounded-lg border border-[#3D3833] bg-[#121110] px-3 py-1.5 text-xs text-[#F4F1EC] placeholder:text-[#7B736A] focus:border-[#E59A2E] focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const res = onSaveBackendUrl(backendInput);
+                      setBackendNotice(
+                        res.ok
+                          ? res.url
+                            ? "Backend URL saved."
+                            : "Reset to local BYOK mode."
+                          : (res.error ?? "Invalid URL.")
+                      );
+                    }}
+                    className="rounded-lg border border-[#3D3833] bg-[#24211E] px-3 py-1.5 text-xs font-medium text-[#F4F1EC] hover:border-[#E59A2E]/60"
+                  >
+                    Save
+                  </button>
+                  {backendUrl && onClearBackendUrl && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClearBackendUrl();
+                        setBackendInput("");
+                        setBackendNotice("Cleared custom backend URL.");
+                      }}
+                      className="rounded-lg border border-[#3D3833] px-2.5 py-1.5 text-xs text-[#A39B91] hover:text-[#E05252]"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+                {backendNotice && (
+                  <p className="text-xs text-[#A39B91]">{backendNotice}</p>
+                )}
+              </section>
+            </>
+          )}
 
           {isDesktop && (
             <>
