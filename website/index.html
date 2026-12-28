@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Savage AI Friend — Download for Android, Windows, macOS & Linux</title>
+    <meta
+      name="description"
+      content="A sharp-witted AI companion that humorously roasts your excuses across Savage, Friendly, and Ruthless Mentor modes. Available for Android, Windows, macOS, and Linux."
+    />
+    <style>
+      :root {
+        --bg: #121110;
+        --surface: #181614;
+        --surface-2: #24211e;
+        --border: #2e2a26;
+        --text: #f4f1ec;
+        --muted: #a39b91;
+        --dim: #7b736a;
+        --amber: #e59a2e;
+        --amber-light: #f2ae44;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        line-height: 1.55;
+      }
+      .container {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 40px 20px 72px;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding-bottom: 24px;
+        border-bottom: 1px solid var(--border);
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font-weight: 700;
+        font-size: 1.15rem;
+        letter-spacing: -0.02em;
+      }
+      .badge {
+        display: inline-block;
+        padding: 4px 10px;
+        border-radius: 999px;
+        font-size: 0.75rem;
+        font-weight: 600;
+        background: rgba(229, 154, 46, 0.14);
+        color: var(--amber-light);
+        border: 1px solid rgba(229, 154, 46, 0.3);
+      }
+      .hero {
+        padding: 48px 0 36px;
+        text-align: center;
+      }
+      .hero h1 {
+        margin: 14px auto 12px;
+        max-width: 680px;
+        font-size: clamp(2rem, 5vw, 3rem);
+        line-height: 1.12;
+        letter-spacing: -0.03em;
+      }
+      .hero p {
+        margin: 0 auto 28px;
+        max-width: 580px;
+        color: var(--muted);
+        font-size: 1.05rem;
+      }
+      .primary-cta {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        padding: 14px 26px;
+        border-radius: 12px;
+        background: var(--amber);
+        color: #121110;
+        font-weight: 700;
+        text-decoration: none;
+        font-size: 1rem;
+        transition: background 0.15s ease;
+      }
+      .primary-cta:hover {
+        background: var(--amber-light);
+      }
+      .sub-links {
+        margin-top: 12px;
+        font-size: 0.85rem;
+        color: var(--dim);
+      }
+      .sub-links a {
+        color: var(--amber-light);
+        text-decoration: none;
+      }
+      .sub-links a:hover {
+        text-decoration: underline;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+        gap: 14px;
+        margin-top: 36px;
+      }
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 20px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 14px;
+      }
+      .card.recommended {
+        border-color: rgba(229, 154, 46, 0.7);
+        background: linear-gradient(180deg, rgba(229, 154, 46, 0.08), var(--surface));
+      }
+      .card h3 {
+        margin: 0 0 4px;
+        font-size: 1.05rem;
+      }
+      .card p {
+        margin: 0;
+        font-size: 0.84rem;
+        color: var(--muted);
+      }
+      .dl-btn {
+        display: inline-block;
+        text-align: center;
+        padding: 10px 14px;
+        border-radius: 10px;
+        background: var(--surface-2);
+        border: 1px solid #3d3833;
+        color: var(--text);
+        text-decoration: none;
+        font-size: 0.88rem;
+        font-weight: 600;
+      }
+      .dl-btn:hover {
+        border-color: var(--amber);
+      }
+      .features {
+        margin-top: 48px;
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        gap: 14px;
+      }
+      .feature {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 18px;
+      }
+      .feature h4 {
+        margin: 0 0 6px;
+        color: var(--amber-light);
+        font-size: 0.95rem;
+      }
+      .feature p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 0.88rem;
+      }
+      footer {
+        margin-top: 52px;
+        padding-top: 20px;
+        border-top: 1px solid var(--border);
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 12px;
+        color: var(--dim);
+        font-size: 0.82rem;
+      }
+      footer a {
+        color: var(--muted);
+        text-decoration: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="container">
+      <header>
+        <div class="brand">
+          <span>🔥 Savage AI Friend</span>
+        </div>
+        <span id="version-badge" class="badge">Latest Release</span>
+      </header>
+
+      <section class="hero">
+        <span class="badge">Open Source · Android &amp; Desktop</span>
+        <h1>Your excuses don't stand a chance.</h1>
+        <p>
+          A razor-witted AI companion with live voice calls, roast intensity
+          controls, shareable roast cards, and daily accountability streaks.
+        </p>
+        <a
+          id="primary-download"
+          class="primary-cta"
+          href="https://github.com/Madhu-Perugu/-savage-ai-friend-/releases/latest"
+        >
+          Download Latest Release
+        </a>
+        <div class="sub-links">
+          <a href="https://github.com/Madhu-Perugu/-savage-ai-friend-/releases/latest">All release files &amp; SHA-256 checksums</a>
+          ·
+          <a href="https://github.com/Madhu-Perugu/-savage-ai-friend-">Source on GitHub</a>
+        </div>
+      </section>
+
+      <section class="grid" aria-label="Platform downloads">
+        <div class="card" data-os="android">
+          <div>
+            <h3>Android</h3>
+            <p>Installable APK for Android phones &amp; tablets.</p>
+          </div>
+          <a id="dl-android" class="dl-btn" href="https://github.com/Madhu-Perugu/-savage-ai-friend-/releases/latest">Download .apk</a>
+        </div>
+
+        <div class="card" data-os="windows">
+          <div>
+            <h3>Windows</h3>
+            <p>64-bit NSIS installer (.exe) with auto-updates.</p>
+          </div>
+          <a id="dl-windows" class="dl-btn" href="https://github.com/Madhu-Perugu/-savage-ai-friend-/releases/latest">Download .exe</a>
+        </div>
+
+        <div class="card" data-os="mac">
+          <div>
+            <h3>macOS</h3>
+            <p>Universal Apple Silicon &amp; Intel image (.dmg).</p>
+          </div>
+          <a id="dl-mac" class="dl-btn" href="https://github.com/Madhu-Perugu/-savage-ai-friend-/releases/latest">Download .dmg</a>
+        </div>
+
+        <div class="card" data-os="linux">
+          <div>
+            <h3>Linux</h3>
+            <p>Portable AppImage (x86_64) — chmod +x &amp; run.</p>
+          </div>
+          <a id="dl-linux" class="dl-btn" href="https://github.com/Madhu-Perugu/-savage-ai-friend-/releases/latest">Download .AppImage</a>
+        </div>
+      </section>
+
+      <section class="features">
+        <div class="feature">
+          <h4>3 Personalities + Intensity</h4>
+          <p>Switch between Savage, Friendly, and Ruthless Mentor with Mild, Std, or Extra Crispy heat.</p>
+        </div>
+        <div class="feature">
+          <h4>Live Voice &amp; Dictation</h4>
+          <p>Real-time spoken voice calls and speech-to-text powered by Gemini Live.</p>
+        </div>
+        <div class="feature">
+          <h4>Privacy-First &amp; BYOK</h4>
+          <p>Chat history stays on your device. Use your own Gemini API key or connect a hosted server.</p>
+        </div>
+      </section>
+
+      <footer>
+        <span>Savage AI Friend · MIT License</span>
+        <span>
+          <a href="https://github.com/Madhu-Perugu/-savage-ai-friend-/releases">Releases</a>
+          ·
+          <a href="https://github.com/Madhu-Perugu/-savage-ai-friend-/issues">Report an Issue</a>
+        </span>
+      </footer>
+    </div>
+
+    <script>
+      (function () {
+        const ua = navigator.userAgent.toLowerCase();
+        let detected = "windows";
+        let label = "Download for Windows (.exe)";
+        if (ua.includes("android")) {
+          detected = "android";
+          label = "Download for Android (.apk)";
+        } else if (ua.includes("mac")) {
+          detected = "mac";
+          label = "Download for macOS (.dmg)";
+        } else if (ua.includes("linux")) {
+          detected = "linux";
+          label = "Download for Linux (.AppImage)";
+        }
+
+        const card = document.querySelector(`[data-os="${detected}"]`);
+        if (card) card.classList.add("recommended");
+        const primary = document.getElementById("primary-download");
+        primary.textContent = label;
+
+        fetch("https://api.github.com/repos/Madhu-Perugu/-savage-ai-friend-/releases/latest")
+          .then((r) => (r.ok ? r.json() : null))
+          .then((rel) => {
+            if (!rel || !Array.isArray(rel.assets)) return;
+            document.getElementById("version-badge").textContent = rel.tag_name || "Latest";
+
+            const findAsset = (suffix) =>
+              rel.assets.find((a) => typeof a.name === "string" && a.name.endsWith(suffix));
+
+            const map = {
+              android: findAsset(".apk"),
+              windows: findAsset(".exe"),
+              mac: findAsset(".dmg"),
+              linux: findAsset(".AppImage"),
+            };
+
+            if (map.android) document.getElementById("dl-android").href = map.android.browser_download_url;
+            if (map.windows) document.getElementById("dl-windows").href = map.windows.browser_download_url;
+            if (map.mac) document.getElementById("dl-mac").href = map.mac.browser_download_url;
+            if (map.linux) document.getElementById("dl-linux").href = map.linux.browser_download_url;
+            if (map[detected]) primary.href = map[detected].browser_download_url;
+          })
+          .catch(() => {});
+      })();
+    </script>
+  </body>
+</html>
